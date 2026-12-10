@@ -8,6 +8,7 @@ total. A deck has no page margin of this kind, so the key does nothing there.
 from __future__ import annotations
 
 import pytest
+from pypdf import PdfReader
 
 pytestmark = pytest.mark.integration
 
@@ -176,3 +177,35 @@ def test_of_repeated_in_one_pageno_fails(render):
     assert result.returncode != 0, result.stderr
     assert "sets of more than once" in result.stderr
     assert not output.exists()
+
+
+def footer_baseline(pdf_path, needle: str) -> float:
+    """How far the footer's baseline is from the paper's bottom edge, in points."""
+    found: list[float] = []
+
+    def visit(text, cm, tm, _font, _size):
+        if needle in text:
+            # The text matrix places the glyphs; the current matrix maps that
+            # into page space, where y is measured up from the bottom edge.
+            found.append(tm[4] * cm[1] + tm[5] * cm[3] + cm[5])
+
+    PdfReader(pdf_path).pages[0].extract_text(visitor_text=visit)
+    assert found, f"{needle!r} is not on the first page"
+    return found[0]
+
+
+def test_the_footer_prints_above_a_printers_unprintable_strip(to_pdf):
+    """A margin box centers its text, which set a 9pt footer about 0.42in from
+    the bottom edge. Printers with a half-inch unprintable strip clipped it,
+    and the PDF on screen showed nothing wrong.
+    """
+    result, pdf = to_pdf(
+        "doc",
+        "footer-position.md",
+        text=document('title: "Midterm"\nfooter:\n  - title: "FOOTERMARK"\n  - pageno\n'),
+    )
+    assert result.returncode == 0, result.stderr
+    baseline = footer_baseline(pdf, "FOOTERMARK")
+    # 0.65in clears a desktop printer's bottom strip; 1in is where the
+    # body ends, and the footer has to stay below that.
+    assert 0.65 * 72 < baseline < 0.95 * 72, f"footer baseline at {baseline / 72:.2f}in"

@@ -9,6 +9,10 @@ and the closed epics in `.beads/issues.jsonl` are the readable index.
 How the version gets bumped is written down in
 [AGENTS.md](AGENTS.md#cutting-a-release), not here.
 
+## 1.15.1
+
+- **A printed footer sits above the strip a printer cannot reach.** A margin box centers its text, so the `footer:` line was about 0.42in from the bottom edge of the paper, and a printer that stops half an inch short clipped it while the PDF showed it whole. The line is now set at the top of the margin, just under the body, about 0.72in from the edge. Regenerate to pick it up.
+
 ## 1.15.0
 
 - **The printed header no longer jams `Points` against the fact before it.** 1.7.2 dropped the middot there deliberately, but dropped the space with it, and the facts row has no column gap: `pdftotext` and a copy-paste both read `23:59Points 50 pts`, and below 40rem it ran together on screen too. The dot stays gone; the space is back, on the same condition, so a lone points total still leads with nothing. A deck byline is unaffected. Regenerate to pick it up.
