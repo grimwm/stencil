@@ -195,10 +195,17 @@ local function css_string(text)
   end))
 end
 
+-- A margin box centers its text by default, which in the 1in bottom margin
+-- puts a 9pt line about 0.42in from the paper's edge. Many printers cannot
+-- print that low, and the footer came out clipped on paper while the PDF
+-- showed it whole. `vertical-align:top` with this padding sets the line just
+-- under the body instead, with its baseline about 0.75in from the edge.
 local FOOTER_BOX_STYLE = table.concat({
   "font-family:var(--font-serif);",
   "font-size:9pt;",
   "color:var(--text);",
+  "vertical-align:top;",
+  "padding-top:0.125in;",
 }, "")
 
 local function footer_box(content)
