@@ -11,7 +11,10 @@ producing a plausible-looking archive with the wrong contents in it.
 
 from __future__ import annotations
 
+import os
+import shutil
 import subprocess
+import zipfile
 
 import pytest
 
@@ -219,6 +222,109 @@ def test_windows_archives_with_tar(makefile):
     not a tab-indented recipe line."""
     text = makefile(package_type="zip", package_name="hs3.zip")
     assert 'tar --format zip -cf "$(PKG)" $(PKG_SOURCES)' in text
+
+
+# --- archiving `.` on Windows: the names inside the archive ------------------
+#
+# bsdtar given `.` names every entry `./x` and adds one for `./` itself, where
+# `zip -r out.zip .` names them `x`. Info-ZIP's unzip does not care, which is
+# why the archive looked fine from a Mac; a grader or a student opening it in
+# a viewer that takes the names literally saw an empty archive or a folder
+# called `.`. And bsdtar's refusal to add an archive to itself did not fire on
+# Windows: a submission carried a 0-byte copy of its own name.
+
+DOT_PACKAGE = {
+    "packages": {
+        "demo": {
+            "package_type": "zip",
+            "package_name": "demo.zip",
+            "package_sources": ["."],
+        }
+    }
+}
+
+
+def _bsdtar():
+    for name in ("bsdtar", "tar"):
+        found = shutil.which(name)
+        if not found:
+            continue
+        version = subprocess.run(
+            [found, "--version"], capture_output=True, text=True
+        ).stdout
+        if "bsdtar" in version:
+            return found
+    return None
+
+
+def _fill(package):
+    (package / "htdocs" / "two words").mkdir(parents=True)
+    (package / "htdocs" / "two words" / "home.php").write_text("x")
+    (package / ".git").mkdir()
+    (package / ".git" / "HEAD").write_text("x")
+    (package / "top level.txt").write_text("x")
+
+
+def _names(archive):
+    with zipfile.ZipFile(archive) as z:
+        return z.namelist()
+
+
+def test_windows_strips_the_dot_and_leaves_itself_out(generate_package):
+    """Both flags, on the tar line and nowhere else. --strip-components rather
+    than -s, which needs a regex library the Windows build may not carry."""
+    text = (generate_package(DOT_PACKAGE) / "Makefile").read_text()
+    tar = [line for line in text.splitlines() if line.startswith("\ttar ")]
+    assert len(tar) == 1, tar
+    assert "--strip-components 1" in tar[0]
+    assert '--exclude="$(PKG)"' in tar[0]
+
+
+def test_a_named_directory_keeps_its_name(makefile):
+    """htdocs must still arrive as htdocs/...: stripping a component from a
+    source that is not `.` would take the directory's own name off."""
+    text = makefile(package_type="zip", package_name="hs3.zip")
+    recipes = [line for line in text.splitlines() if line.startswith("\t")]
+    assert not [line for line in recipes if "--strip-components" in line]
+
+
+def test_dot_alongside_another_source_is_a_configuration_error():
+    """`.` already holds everything, and the strip that fixes its names would
+    take the first component off the other source's."""
+    with pytest.raises(ValueError, match="package_sources"):
+        context(package_type="zip", package_name="a.zip", package_sources=[".", "db"])
+
+
+def test_windows_archive_of_dot_has_the_names_zip_gives_it(generate_package, tmp_path):
+    """The recipe itself, run by make with bsdtar standing in for tar.exe."""
+    bsdtar = _bsdtar()
+    if bsdtar is None or shutil.which("zip") is None:
+        pytest.skip("needs bsdtar and zip")
+    package = generate_package(DOT_PACKAGE)
+    _fill(package)
+    shim = tmp_path / "shim"
+    shim.mkdir()
+    (shim / "tar").symlink_to(bsdtar)
+    env = {**os.environ, "PATH": f"{shim}{os.pathsep}{os.environ['PATH']}"}
+
+    def pkg(os_name):
+        subprocess.run(
+            ["make", "pkg", f"OS={os_name}"],
+            cwd=package, env=env, capture_output=True, text=True, check=True,
+        )
+        names = _names(package / "demo.zip")
+        (package / "demo.zip").unlink()
+        return names
+
+    windows = pkg("Windows_NT")
+    assert not [n for n in windows if n.split("/")[0] == "."], windows
+    assert "demo.zip" not in windows
+    assert not [n for n in windows if n.startswith(".stencil/")], windows
+    assert ".stencil-manifest.json" in windows
+    assert "htdocs/two words/home.php" in windows
+    assert ".git/HEAD" in windows
+    assert "top level.txt" in windows
+    assert sorted(windows) == sorted(pkg("Darwin"))
 
 
 def test_the_archive_format_is_explicit_rather_than_inferred(makefile):

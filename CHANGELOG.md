@@ -9,6 +9,10 @@ and the closed epics in `.beads/issues.jsonl` are the readable index.
 How the version gets bumped is written down in
 [AGENTS.md](AGENTS.md#cutting-a-release), not here.
 
+## 1.16.0
+
+- **`make pkg` on Windows names a `.` archive's entries the way `zip` does.** A package with `package_sources: [.]` was archived by bsdtar as `./Makefile`, `./htdocs/...` under a `./` entry of its own, where `zip -r` on Unix writes `Makefile`, `htdocs/...`. `unzip` reads both alike; a viewer that takes the names literally showed the submission as empty or as one folder called `.`. The same archive also held a 0-byte entry under its own name. The Windows recipe now strips the leading component and excludes the archive. `.` listed beside another source is a configuration error, since `.` already holds it. Regenerate to pick it up; a student who already unpacked a starter has the old `Makefile`.
+
 ## 1.15.1
 
 - **A printed footer sits above the strip a printer cannot reach.** A margin box centers its text, so the `footer:` line was about 0.42in from the bottom edge of the paper, and a printer that stops half an inch short clipped it while the PDF showed it whole. The line is now set at the top of the margin, just under the body, about 0.72in from the edge. Regenerate to pick it up.
