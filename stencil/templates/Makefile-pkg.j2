@@ -64,9 +64,22 @@ ifeq ($(OS),Windows_NT)
 #
 # An explicit format is a zip whatever the archive is called, which is what the
 # `zip -r` below already did, and a loud failure wherever it cannot be.
+#
+# Archiving `.` needs two more flags, because bsdtar and zip disagree about it:
+#
+#   * bsdtar names every entry `./x` and adds one for `./` itself; `zip -r`
+#     names them `x`. Info-ZIP's unzip reads both alike, so the archive looked
+#     fine from a Mac, while a viewer that takes the names literally showed an
+#     empty archive or a lone folder called `.`. --strip-components 1 takes
+#     the `.` off and drops the entry that was nothing else. Not -s: that
+#     needs a regex library, and a build without one refuses the flag.
+#     generate.py refuses `.` beside another source, whose own first
+#     component this would otherwise take.
+#   * bsdtar's refusal to add an archive to itself did not fire on Windows,
+#     and a submission carried a 0-byte entry under its own name.
 pkg: ## Create submission zip file
 	@echo Creating submission zip file...
-	tar --format zip{% if '.' in package_sources %} --exclude=.stencil --exclude=.stencil/*{% endif %} -cf "$(PKG)" $(PKG_SOURCES)
+	tar --format zip{% if '.' in package_sources %} --exclude=.stencil --exclude=.stencil/* --exclude="$(PKG)" --strip-components 1{% endif %} -cf "$(PKG)" $(PKG_SOURCES)
 
 	@echo Created $(PKG)
 	@echo Upload $(PKG) to the course website.

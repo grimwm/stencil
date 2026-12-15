@@ -767,6 +767,16 @@ def get_template_context(
         )
     ]
 
+    # `.` is the whole package, so a second source adds nothing -- and on
+    # Windows the pkg recipe strips the leading `./` bsdtar writes, which
+    # would take the first component off any other source's names.
+    if package_type == "zip" and "." in package_sources and len(package_sources) > 1:
+        raise ValueError(
+            f"Package {package_id} lists '.' in 'package_sources' beside "
+            f"other entries; '.' already holds the whole package, so list "
+            f"it alone: package_sources: [.]"
+        )
+
     if package_sources and package_type == "none":
         raise ValueError(
             f"Package {package_id} sets 'package_sources' but has no pkg "
