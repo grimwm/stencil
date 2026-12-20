@@ -522,21 +522,22 @@ slide breaks, layout fences, presenter-only content, present mode and printing -
 
 ### Package Configuration
 
-| Field             | Required | Description                                                                                                                                                                             |
-| ----------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`            | No       | Display name (defaults to package ID)                                                                                                                                                   |
-| `lang`            | No       | Language for this package's pages, overriding the config-wide `lang` (default `en`)                                                                                                     |
-| `brand`           | No       | Brand for this package's documents, overriding the config-wide `brand`: a name, or a `file://` path to a logo resolved relative to this config file                                     |
-| `brand-alt`       | No       | Alt text for a `brand` logo. Required when `brand` is an image; `gen`, `install` and `clean` all fail without it. Whether the logo *file* exists is checked by `gen` only               |
-| `show_download`   | No       | Whether pages in this package carry the download button, overriding the config-wide `show_download` (default `true`); a document's own front matter overrides this, in either direction |
-| `dir`             | No       | Output subdirectory (defaults to package ID)                                                                                                                                            |
-| `package_type`    | Yes      | `doc` for HTML documents, `zip` for submissions                                                                                                                                         |
-| `docs`            | No       | List of markdown files to convert to HTML docs                                                                                                                                          |
-| `slides`          | No       | List of markdown files to convert to slide decks                                                                                                                                        |
-| `package_name`    | zip only | Submission filename (a `doc` using `package_sources` needs one too, ending in `.pdf`)                                                                                                   |
-| `package_sources` | No       | What `pkg` puts into `package_name` (zip default: `[htdocs]`); a glob expands sorted, a directory means every file under it, recursively, anything else is used as written              |
-| `services`        | No       | Docker services: `web`, `mysql`                                                                                                                                                         |
-| `deps_script`     | No       | Install scripts keyed by OS                                                                                                                                                             |
+| Field                     | Required | Description                                                                                                                                                                             |
+| ------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`                    | No       | Display name (defaults to package ID)                                                                                                                                                   |
+| `lang`                    | No       | Language for this package's pages, overriding the config-wide `lang` (default `en`)                                                                                                     |
+| `brand`                   | No       | Brand for this package's documents, overriding the config-wide `brand`: a name, or a `file://` path to a logo resolved relative to this config file                                     |
+| `brand-alt`               | No       | Alt text for a `brand` logo. Required when `brand` is an image; `gen`, `install` and `clean` all fail without it. Whether the logo *file* exists is checked by `gen` only               |
+| `show_download`           | No       | Whether pages in this package carry the download button, overriding the config-wide `show_download` (default `true`); a document's own front matter overrides this, in either direction |
+| `dir`                     | No       | Output subdirectory (defaults to package ID)                                                                                                                                            |
+| `package_type`            | Yes      | `doc` for HTML documents, `zip` for submissions                                                                                                                                         |
+| `docs`                    | No       | List of markdown files to convert to HTML docs                                                                                                                                          |
+| `slides`                  | No       | List of markdown files to convert to slide decks                                                                                                                                        |
+| `package_name`            | zip only | Submission filename (a `doc` using `package_sources` needs one too, ending in `.pdf`)                                                                                                   |
+| `package_sources`         | No       | What `pkg` puts into `package_name` (zip default: `[htdocs]`); a glob expands sorted, a directory means every file under it, recursively, anything else is used as written              |
+| `package_include_stencil` | No       | `true` puts `.stencil/` and `.stencil-manifest.json` into a zip of `.`, which otherwise leaves both out. Only for `package_type: zip` with `package_sources: [.]`                       |
+| `services`                | No       | Docker services: `web`, `mysql`                                                                                                                                                         |
+| `deps_script`             | No       | Install scripts keyed by OS                                                                                                                                                             |
 
 All package fields are available as template context variables. Custom fields can be added and
 accessed in your templates.

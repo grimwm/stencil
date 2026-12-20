@@ -70,6 +70,7 @@ CONTRACT = {
         "docs",
         "has_package_sources",
         "name",
+        "package_include_stencil",
         "package_name",
         "package_sources",
         "package_stem",
