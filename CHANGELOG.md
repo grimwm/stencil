@@ -9,6 +9,11 @@ and the closed epics in `.beads/issues.jsonl` are the readable index.
 How the version gets bumped is written down in
 [AGENTS.md](AGENTS.md#cutting-a-release), not here.
 
+## 1.17.0
+
+- **`package_include_stencil: true` puts `.stencil/` into a zip of `.`.** A package with `package_sources: [.]` packed everything but `.stencil/`, so a submitted project could not be built as handed in: its `Makefile` includes `.stencil/*.mk`. Set the key on that package to include the directory. It applies only to a zip of `.`; anywhere else, or set to anything but `true` or `false`, it is a configuration error.
+- **`.stencil-manifest.json` leaves a zip of `.` along with `.stencil/`.** The manifest lists the files stencil generated, and without the directory it is clutter in a submission. It is included again only when `package_include_stencil` is. Regenerate to pick it up; a student who already unpacked a starter has the old `Makefile`.
+
 ## 1.16.0
 
 - **`make pkg` on Windows names a `.` archive's entries the way `zip` does.** A package with `package_sources: [.]` was archived by bsdtar as `./Makefile`, `./htdocs/...` under a `./` entry of its own, where `zip -r` on Unix writes `Makefile`, `htdocs/...`. `unzip` reads both alike; a viewer that takes the names literally showed the submission as empty or as one folder called `.`. The same archive also held a 0-byte entry under its own name. The Windows recipe now strips the leading component and excludes the archive. `.` listed beside another source is a configuration error, since `.` already holds it. Regenerate to pick it up; a student who already unpacked a starter has the old `Makefile`.

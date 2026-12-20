@@ -190,7 +190,8 @@ Docker's defaults to the shell's cwd, so the Makefile adds
 Compose, from this directory: docker compose -f .stencil/docker-compose.yml
 ```
 
-A zip built from `package_sources` that walks `.` leaves `.stencil/` out of the archive. Files
+A zip built from `package_sources` that walks `.` leaves `.stencil/` and `.stencil-manifest.json`
+out of the archive, unless the package sets `package_include_stencil: true`, which puts both in. Files
 that another program requires at a fixed path (a copied brand image, for one) are not moved into
 `.stencil/`.
 
@@ -222,16 +223,17 @@ Each key under `packages` is a package ID passed to the CLI.
 
 **Optional:**
 
-| Field             | Default            | Description                                                                                                                                                                                                         |
-| ----------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`            | package ID         | Display name shown by `list`.                                                                                                                                                                                       |
-| `dir`             | package ID         | Output subdirectory under `output_dir`.                                                                                                                                                                             |
-| `docs`            | `[]`               | Markdown files to convert to HTML documents.                                                                                                                                                                        |
-| `slides`          | `[]`               | Markdown files to convert to HTML slide decks.                                                                                                                                                                      |
-| `services`        | `[]`               | Docker Compose services (`web`, `mysql`).                                                                                                                                                                           |
-| `package_sources` | `[htdocs]` for zip | What `pkg` puts into `package_name`: a glob expands sorted, a directory means every file under it, recursively, anything else is used as written.                                                                   |
-| `sql_import`      |                    | SQL import config(s): `{target, database, file}` dict or list                                                                                                                                                       |
-| `template_env`    | `{}`               | Custom variables merged into template context, for a key no capability has taken over. Package level only. May not reuse a context-variable name from the table below; a collision raises rather than shadowing it. |
+| Field                     | Default            | Description                                                                                                                                                                                                         |
+| ------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`                    | package ID         | Display name shown by `list`.                                                                                                                                                                                       |
+| `dir`                     | package ID         | Output subdirectory under `output_dir`.                                                                                                                                                                             |
+| `docs`                    | `[]`               | Markdown files to convert to HTML documents.                                                                                                                                                                        |
+| `slides`                  | `[]`               | Markdown files to convert to HTML slide decks.                                                                                                                                                                      |
+| `services`                | `[]`               | Docker Compose services (`web`, `mysql`).                                                                                                                                                                           |
+| `package_sources`         | `[htdocs]` for zip | What `pkg` puts into `package_name`: a glob expands sorted, a directory means every file under it, recursively, anything else is used as written.                                                                   |
+| `package_include_stencil` | `false`            | For a zip of `.` only: put `.stencil/` and `.stencil-manifest.json` into the archive, so the submission builds as it was handed in. Off, both stay out.                                                             |
+| `sql_import`              |                    | SQL import config(s): `{target, database, file}` dict or list                                                                                                                                                       |
+| `template_env`            | `{}`               | Custom variables merged into template context, for a key no capability has taken over. Package level only. May not reuse a context-variable name from the table below; a collision raises rather than shadowing it. |
 
 ### Package types
 
@@ -245,27 +247,28 @@ Each key under `packages` is a package ID passed to the CLI.
 
 Templates receive these variables, derived from the package config:
 
-| Variable              | Description                                         |
-| --------------------- | --------------------------------------------------- |
-| `package_id`          | The package key                                     |
-| `package_name`        | `package_name` field (may be `None`)                |
-| `package_dir`         | `dir` field or package ID                           |
-| `package_type`        | `package_type` field                                |
-| `package_sources`     | `package_sources` list                              |
-| `has_package_sources` | `true` for a `doc` package with `package_sources`   |
-| `package_stem`        | `package_name` without `.pdf`, for `doc` packages   |
-| `docs`                | `docs` list                                         |
-| `has_docs`            | `true` if `docs` is non-empty                       |
-| `slides`              | `slides` list                                       |
-| `has_slides`          | `true` if `slides` is non-empty                     |
-| `has_pages`           | `true` if either `docs` or `slides` is non-empty    |
-| `services`            | `services` list                                     |
-| `has_web`             | `true` if `"web"` in services                       |
-| `has_mysql`           | `true` if `"mysql"` in services                     |
-| `has_services`        | `true` if any services defined                      |
-| `sql_imports`         | Normalized list of `sql_import` dicts               |
-| `template_env`        | Custom variables dict (also merged to top level)    |
-| _(custom)_            | All keys from `template_env` are available directly |
+| Variable                  | Description                                         |
+| ------------------------- | --------------------------------------------------- |
+| `package_id`              | The package key                                     |
+| `package_name`            | `package_name` field (may be `None`)                |
+| `package_dir`             | `dir` field or package ID                           |
+| `package_type`            | `package_type` field                                |
+| `package_sources`         | `package_sources` list                              |
+| `has_package_sources`     | `true` for a `doc` package with `package_sources`   |
+| `package_include_stencil` | `package_include_stencil` field (default `false`)   |
+| `package_stem`            | `package_name` without `.pdf`, for `doc` packages   |
+| `docs`                    | `docs` list                                         |
+| `has_docs`                | `true` if `docs` is non-empty                       |
+| `slides`                  | `slides` list                                       |
+| `has_slides`              | `true` if `slides` is non-empty                     |
+| `has_pages`               | `true` if either `docs` or `slides` is non-empty    |
+| `services`                | `services` list                                     |
+| `has_web`                 | `true` if `"web"` in services                       |
+| `has_mysql`               | `true` if `"mysql"` in services                     |
+| `has_services`            | `true` if any services defined                      |
+| `sql_imports`             | Normalized list of `sql_import` dicts               |
+| `template_env`            | Custom variables dict (also merged to top level)    |
+| _(custom)_                | All keys from `template_env` are available directly |
 
 ## Use cases
 

@@ -320,11 +320,76 @@ def test_windows_archive_of_dot_has_the_names_zip_gives_it(generate_package, tmp
     assert not [n for n in windows if n.split("/")[0] == "."], windows
     assert "demo.zip" not in windows
     assert not [n for n in windows if n.startswith(".stencil/")], windows
-    assert ".stencil-manifest.json" in windows
+    # The manifest describes .stencil/; without the directory it is clutter.
+    assert ".stencil-manifest.json" not in windows
     assert "htdocs/two words/home.php" in windows
     assert ".git/HEAD" in windows
     assert "top level.txt" in windows
     assert sorted(windows) == sorted(pkg("Darwin"))
+
+
+# --- package_include_stencil: a submission that runs as it was handed in ---
+#
+# A zip of `.` leaves .stencil/ out, which is right for a handout and wrong for
+# a project a grader wants to `make up` exactly as the student had it: the
+# Makefile includes .stencil/*.mk and dies without them. The manifest is the
+# index of what stencil generated, so it travels with .stencil/ or not at all.
+
+
+def test_include_stencil_is_off_by_default():
+    assert context(package_type="zip", package_name="a.zip", package_sources=["."])[
+        "package_include_stencil"
+    ] is False
+
+
+def test_include_stencil_needs_a_zip_of_dot():
+    """Anywhere else there is no .stencil/ in scope to include, so the key
+    would be set and read by nothing -- the silent kind of wrong."""
+    with pytest.raises(ValueError, match="package_include_stencil"):
+        context(package_type="zip", package_name="a.zip", package_include_stencil=True)
+
+
+def test_include_stencil_must_be_a_boolean():
+    """`"no"` is a truthy string; a typo must not turn the setting on."""
+    with pytest.raises(ValueError, match="package_include_stencil"):
+        context(
+            package_type="zip", package_name="a.zip", package_sources=["."],
+            package_include_stencil="no",
+        )
+
+
+def test_include_stencil_archives_stencil_and_its_manifest(generate_package, tmp_path):
+    """The recipe itself, both branches, with bsdtar standing in for tar.exe."""
+    bsdtar = _bsdtar()
+    if bsdtar is None or shutil.which("zip") is None:
+        pytest.skip("needs bsdtar and zip")
+    config = {
+        "packages": {
+            "demo": {**DOT_PACKAGE["packages"]["demo"], "package_include_stencil": True}
+        }
+    }
+    package = generate_package(config)
+    _fill(package)
+    assert (package / ".stencil").is_dir()
+    shim = tmp_path / "shim"
+    shim.mkdir()
+    (shim / "tar").symlink_to(bsdtar)
+    env = {**os.environ, "PATH": f"{shim}{os.pathsep}{os.environ['PATH']}"}
+
+    def pkg(os_name):
+        subprocess.run(
+            ["make", "pkg", f"OS={os_name}"],
+            cwd=package, env=env, capture_output=True, text=True, check=True,
+        )
+        names = _names(package / "demo.zip")
+        (package / "demo.zip").unlink()
+        return names
+
+    for names in (pkg("Windows_NT"), pkg("Darwin")):
+        assert ".stencil-manifest.json" in names
+        assert [n for n in names if n.startswith(".stencil/") and not n.endswith("/")], names
+        assert "demo.zip" not in names
+        assert "htdocs/two words/home.php" in names
 
 
 def test_the_archive_format_is_explicit_rather_than_inferred(makefile):

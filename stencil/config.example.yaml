@@ -116,6 +116,9 @@ templates:
 #                     intro.md  anything else -- as written, in the listed order
 #                   Nothing is filtered by extension and nothing is inferred
 #                   from a name: for just the markdown in a folder, say md/*.md.
+#   package_include_stencil: true puts .stencil/ and .stencil-manifest.json into
+#                   a zip of [.], which otherwise leaves both out. Only for a
+#                   zip whose package_sources is [.] (default: false).
 #                   A zip archives these paths; a doc concatenates them through
 #                   one pandoc run into <stem>.html, then prints that to
 #                   <stem>.pdf. Examples: [htdocs], [htdocs, db], [md/*.md]

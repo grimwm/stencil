@@ -777,6 +777,24 @@ def get_template_context(
             f"it alone: package_sources: [.]"
         )
 
+    # A zip of `.` leaves .stencil/ and its manifest out unless the package
+    # asks for them, so a submission can carry the generated build it runs on.
+    # Anywhere else nothing is in scope to include, and a key set and read by
+    # nothing is the silent kind of wrong -- so it is an error, as a string
+    # like "no" is, which would otherwise read as true.
+    include_stencil = package.get("package_include_stencil", False)
+    if not isinstance(include_stencil, bool):
+        raise ValueError(
+            f"Package {package_id} sets 'package_include_stencil' to "
+            f"{include_stencil!r}; it takes true or false"
+        )
+    if include_stencil and not (package_type == "zip" and "." in package_sources):
+        raise ValueError(
+            f"Package {package_id} sets 'package_include_stencil', which applies "
+            "only to a zip of the whole package: package_type: zip with "
+            "package_sources: [.]"
+        )
+
     if package_sources and package_type == "none":
         raise ValueError(
             f"Package {package_id} sets 'package_sources' but has no pkg "
@@ -985,6 +1003,7 @@ def get_template_context(
         ),
         "package_type": package_type,
         "package_sources": package_sources,
+        "package_include_stencil": include_stencil,
         "has_package_sources": bool(package_sources) and package_type == "doc",
         # Basename the doc pkg target builds from, without the .pdf: `hs2`
         # builds hs2.html and hs2.pdf (hs2-hidden.* when WITH is set).
