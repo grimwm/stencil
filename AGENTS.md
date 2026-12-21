@@ -1,27 +1,30 @@
 # Agent Instructions
 
-This project uses **bd** (beads) for issue tracking. Run `bd prime` for full workflow context.
+## Issue Tracking: Linear
 
-> **Architecture in one line:** Issues live in a local Dolt database
-> (`.beads/dolt/`); cross-machine sync uses `bd dolt push/pull` (a
-> git-compatible protocol), stored under `refs/dolt/data` on your git
-> remote — separate from `refs/heads/*` where your code lives.
-> `.beads/issues.jsonl` is a passive export, not the wire protocol.
->
-> See [SYNC_CONCEPTS.md](https://github.com/gastownhall/beads/blob/main/docs/SYNC_CONCEPTS.md)
-> for the one-screen overview and anti-patterns (don't treat JSONL as the
-> source of truth; don't `bd import` during normal operation; don't
-> reach for third-party Dolt hosting before trying the default).
+Linear is the single source of truth for engineering tickets and for task and
+dependency graphs (standing decision, 2026-12-20). Beads (`bd`, `.beads/`)
+is retired and is no longer used for task tracking here.
 
-## Quick Reference
+- Workspace: **HappySTL** (https://linear.app/happystl)
+- Team: **ENG** (issue identifiers look like `ENG-1234`)
+- Project: **Stencil** (https://linear.app/happystl/project/stencil-f81c177b156e)
 
-```bash
-bd ready              # Find available work
-bd show <id>          # View issue details
-bd update <id> --claim  # Claim work atomically
-bd close <id>         # Complete work
-bd dolt push          # Push beads data to remote
-```
+Use Linear for all durable task tracking: find ready work, claim an issue by
+moving it to In Progress and assigning it, file follow-up issues for remaining
+work, and close issues when the work lands. Reference issues by their Linear
+identifier in branches, commits, and pull requests. Do not keep markdown TODO
+lists as the source of truth.
+
+**Living Workpad.** For cross-machine shared scratch notes on an issue (plans,
+progress, handoff state between sff, the Mac, cloud agents, and Grok Bot), use
+the single editable comment on that Linear issue whose first line is
+`Living Workpad`. Edit that one comment in place instead of adding new
+comments or local scratch files.
+
+Older Beads identifiers (for example `qed-...`, `stn-...`, `fd-...`) still
+appear in git history and older docs. Their history was imported into Linear,
+so search Linear for the old identifier when one is cited.
 
 ## Non-Interactive Shell Commands
 
@@ -48,91 +51,6 @@ cp -rf source dest          # NOT: cp -r source dest
 - `ssh` - use `-o BatchMode=yes` to fail instead of prompting
 - `apt-get` - use `-y` flag
 - `brew` - use `HOMEBREW_NO_AUTO_UPDATE=1` env var
-
-<!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:970c3bf2 -->
-
-## Beads Issue Tracker
-
-This project uses **bd (beads)** for issue tracking. Run `bd prime` to see full workflow context and commands.
-
-### Quick Reference
-
-```bash
-bd ready              # Find available work
-bd show <id>          # View issue details
-bd update <id> --claim  # Claim work
-bd close <id>         # Complete work
-```
-
-### Rules
-
-- Use `bd` for ALL task tracking — do NOT use TodoWrite, TaskCreate, or markdown TODO lists
-- Run `bd prime` for detailed command reference and session close protocol
-- Use `bd remember` for persistent knowledge — do NOT use MEMORY.md files
-
-**Architecture in one line:** issues live in a local Dolt DB; sync uses `refs/dolt/data` on your git remote; `.beads/issues.jsonl` is a passive export. See https://github.com/gastownhall/beads/blob/main/docs/SYNC_CONCEPTS.md for details and anti-patterns.
-
-## Agent Context Profiles
-
-The managed Beads block is task-tracking guidance, not permission to override repository, user, or orchestrator instructions.
-
-- **Conservative (default)**: Use `bd` for task tracking. Do not run git commits, git pushes, or Dolt remote sync unless explicitly asked. At handoff, report changed files, validation, and suggested next commands.
-- **Minimal**: Keep tool instruction files as pointers to `bd prime`; use the same conservative git policy unless active instructions say otherwise.
-- **Team-maintainer**: Only when the repository explicitly opts in, agents may close beads, run quality gates, commit, and push as part of session close. A current "do not commit" or "do not push" instruction still wins.
-
-## Session Completion
-
-This protocol applies when ending a Beads implementation workflow. It is subordinate to explicit user, repository, and orchestrator instructions.
-
-1. **File issues for remaining work** - Create beads for anything that needs follow-up
-1. **Run quality gates** (if code changed) - Tests, linters, builds
-1. **Update issue status** - Close finished work, update in-progress items
-1. **Handle git/sync by active profile**:
-   ```bash
-   # Conservative/minimal/default: report status and proposed commands; wait for approval.
-   git status
-
-   # Team-maintainer opt-in only, unless current instructions forbid it:
-   git pull --rebase
-   bd dolt push
-   git push
-   git status
-   ```
-1. **Hand off** - Summarize changes, validation, issue status, and any blocked sync/commit/push step
-
-**Critical rules:**
-
-- Explicit user or orchestrator instructions override this Beads block.
-- Do not commit or push without clear authority from the active profile or the current user request.
-- If a required sync or push is blocked, stop and report the exact command and error.
-
-<!-- END BEADS INTEGRATION -->
-
-<!-- BEGIN BEADS CODEX SETUP: generated by bd setup codex -->
-
-## Beads Issue Tracker
-
-Use Beads (`bd`) for durable task tracking in repositories that include it. Use the `beads` skill at `.agents/skills/beads/SKILL.md` (project install) or `~/.agents/skills/beads/SKILL.md` (global install) for Beads workflow guidance, then use the `bd` CLI for issue operations.
-
-### Quick Reference
-
-```bash
-bd ready                # Find available work
-bd show <id>            # View issue details
-bd update <id> --claim  # Claim work
-bd close <id>           # Complete work
-bd prime                # Refresh Beads context
-```
-
-### Rules
-
-- Use `bd` for all task tracking; do not create markdown TODO lists.
-- Run `bd prime` when Beads context is missing or stale. Codex 0.129.0+ can load Beads context automatically through native hooks; use `/hooks` to inspect or toggle them.
-- Keep persistent project memory in Beads via `bd remember`; do not create ad hoc memory files.
-
-**Architecture in one line:** issues live in a local Dolt DB; sync uses `refs/dolt/data` on your git remote; `.beads/issues.jsonl` is a passive export. See https://github.com/gastownhall/beads/blob/main/docs/SYNC_CONCEPTS.md for details and anti-patterns.
-
-<!-- END BEADS CODEX SETUP -->
 
 ## Build & Test
 
@@ -295,8 +213,9 @@ work onto a branch before pushing.
 
 ### Agents may do this work themselves, in a worktree
 
-This repository **explicitly opts in** to the team-maintainer profile described in the
-managed Beads block above. An agent may create branches, commit, push, and open pull
+This repository **explicitly opts in** to letting agents land their own work.
+(That opt-in used to be described as the team-maintainer profile in the Beads
+block that Linear issue tracking replaced.) An agent may create branches, commit, push, and open pull
 requests as part of normal work, without asking permission first.
 
 That opt-in does not relax the rule above it. `main` is still off limits and the route
@@ -391,146 +310,17 @@ module, so the risk is watched rather than merely accepted.
 Roll forward from a mistake: `git revert`, or a follow-up commit that fixes it. Never
 `git reset --hard`, and never rewrite a branch that has already been pushed.
 
-If the environment has no `bd` — a cloud sandbox usually does not — do not commit a
-stale `.beads/issues.jsonl`. Say so in the pull request and leave the export to a
-session that can reach the tracker.
+### Tracker bookkeeping moved to Linear
 
-### The tracker export is written at commit time, into the checkout being committed
-
-`.beads/issues.jsonl` is a passive export of a Dolt database that git does not
-track, and it is the only view of the tracker a reviewer gets. It used to be
-written by `bd` itself, throttled, after every write (`export.auto`), and that
-was wrong in a way that took measuring to see (`stn-nkvl`): **bd anchors
-`.beads/` where the database lives, which is the main checkout, so a `bd` write
-from a worktree rewrote the main checkout's export and never the worktree's.**
-The worktree file's mtime did not move; the main checkout's did. This file
-asks for worktrees and keeps `main` pull-request-only, so the two rules
-together produced a main checkout permanently dirty with an export nothing
-could commit there, while every worktree commit carried a stale one until
-someone remembered `bd export -o` by hand. `foundry` has the same
-arrangement and the same symptom; it was never a stencil difference.
-
-So the export is now written by the commit, not by the write. The custom half
-of `.beads/hooks/pre-commit` runs `bd export` into the **committing** tree's
-`.beads/issues.jsonl` — `git rev-parse --show-toplevel`, not the hook file's
-own location, which is the main checkout's whichever worktree is committing —
-and stages it, so every commit carries the tracker as of that commit and the
-pre-push guard below has nothing left to catch on a new commit. `export.auto`
-is `false` in `.beads/config.yaml` for the same reason: between commits the
-main checkout's export is touched by a pull and by nothing else. bd's own
-managed block exports only when a `.beads` path is already staged, so the two
-do not race.
-
-`.beads/interactions.jsonl` — bd's append-only audit log, which `bd audit`
-documents as meant to be versioned — is appended in the main checkout too.
-The hook unions the main checkout's lines into the committing tree's copy,
-order kept and exact duplicates dropped, and stages that; `.gitattributes`
-gives the file `merge=union` so two branches that both appended merge instead
-of conflicting at the shared tail. The issues export gets no merge driver:
-its lines are records, not events, and a conflict there is resolved by
-re-exporting from the database, which is the truth the file is a view of.
-
-The hook's three outcomes are deliberate. No `bd` on `PATH`: the commit
-proceeds with the export as it is, which is the sandbox case the section above
-already asks the pull request to mention. `bd` present but "no beads database
-found": the same, said on stderr. `bd` present and the export failing for any
-other reason: **the commit is refused**, naming the error — committing then
-would look exactly like a fresh export, which is what the push guard exists to
-refuse, and refusing at commit time keeps the cause on screen.
-One consequence of `core.hooksPath` being an absolute path into the main
-checkout: a worktree commits through the **main checkout's** hook files, so an
-edit to a hook made on a branch is not live anywhere until `main` has it. To
-exercise an edited hook before that, name the branch's copy and the venv
-explicitly, since the hook resolves its venv relative to its own file and a
-worktree has none:
-
-```bash
-PRE_COMMIT_PYTHON=<main checkout>/.venv/bin/python3 \
-  git -c core.hooksPath="$PWD/.beads/hooks" commit ...
-```
-
-`tests/test_beads_commit_hook.py` drives the real hook through real
-`git commit` calls in a temporary main checkout plus worktree, with `bd` and
-the pre-commit framework stubbed, and includes the control that with the hook
-unwired the same commit carries the stale file.
-
-What this does not change: a `bd close` that runs after a branch's last commit
-still never reaches that PR. Close on the branch, then make the last commit —
-the hook carries it — rather than closing in the same breath as the merge.
-Writes with no branch to ride on (`bd remember` on `main`, a close done after
-the merge anyway) wait for the next branch's first commit; the main checkout's
-export shows modified until then, and that is pending, not drift.
-
-### Export beads before the last commit, not after it
-
-`pre-commit` stashes unstaged changes while hooks run, and a staged snapshot
-could be taken before an export written inside that window finishes — which
-is why the guard below runs at push, not at commit, and compares the commit
-rather than the working tree.
-
-A pre-push hook now refuses the push when they do, naming the issues that differ.
-It is installed by `pre-commit install` along with the commit-stage hooks. When it
-fires, run `bd export -o .beads/issues.jsonl` and commit that before pushing again.
-
-It compares the database against the export **in the revision being pushed**,
-never the copy in the working tree. beads rewrites `.beads/issues.jsonl` outside
-of any commit, so a working copy that agrees with the database proves nothing
-about the commit being pushed — exporting without committing leaves the push
-failing, and the hook says so rather than repeating the export advice.
-
-Every pushed revision is checked, against one `bd export` snapshot. Git names
-the refs on stdin, one line per ref, but `pre-commit hook-impl` consumes that
-stream and reduces it to a single from/to pair. `.beads/hooks/pre-push` captures
-the local shas first and passes them as `BD_PUSHED_REVISIONS`, then replays
-stdin so pre-commit still sees what git sent; the check falls back to
-`PRE_COMMIT_TO_REF` and then `HEAD`. Without this, `git push origin other-branch` from `main` checked `main`'s export, and `git push --all` checked
-one branch and let the rest through — branches can carry different historical
-exports, so one of them agreeing proves nothing about the others. An empty
-stream — every ref already up to date, so git sends nothing — is replayed as
-an empty stream: `printf '%s\n' "$_bd_updates"` on an empty capture still
-emits its own newline, and that one blank line made `pre-commit hook-impl`
-abort with `ValueError: not enough values to unpack`.
-
-`.beads/hooks/pre-push` resolves `pre-commit` from the repo's venv before
-falling back to `PATH`, and exits non-zero when it finds neither — the same
-order `.beads/hooks/pre-commit` uses. It previously skipped silently when
-`pre-commit` was not on `PATH`, which meant the drift guard never ran at all on
-a machine without an activated virtualenv.
-
-### The drift guard's test weight is accepted, and here is why
-
-`tests/test_export_drift.py` is the largest test file in the repository, and every
-line of it is about beads bookkeeping rather than about anything stencil generates.
-That is a fair thing to object to, it was objected to, and the answer is: keep it.
-Recorded here so the question does not get re-litigated from scratch (`stn-dqb`).
-
-The guard has caught three things, none of which anything else would have caught:
-
-- a database that had regressed to an earlier snapshot,
-- a history rewrite that changed a committed blob without touching the database,
-- and the hook not running **at all** on the maintainer's machine, because the
-  wrapper was gated on `command -v pre-commit` and failed open.
-
-The third is the one that settles it. A guard that silently does not run is worse
-than no guard, because it is also a belief that you are covered. Nothing but a test
-finds that.
-
-Two alternatives were considered and rejected:
-
-- **Trim to the cases that have actually fired.** Rejected because the cases that
-  fired were not the ones anyone would have predicted — `git push --all` checking
-  one branch and letting the rest through was defensive until it wasn't. Having
-  been wrong about which cases matter is poor grounds for a second guess. The
-  defensive cases are also cheap: variations on one harness, not new machinery.
-- **Move the guard and its tests out of stencil.** Right in principle — nothing
-  about this is stencil-specific, and it belongs in beads or a shared hook
-  package. Rejected for now because it would make stencil depend on something
-  that does not exist, to fix a problem that is aesthetic. Revisit when a second
-  repository needs the same guard; that is the trigger, and until then the
-  duplication cost is zero.
-
-The cost being accepted is a reader's surprise at the file sizes, and the fix for
-that is this paragraph rather than less coverage.
+Until December 2026 this repository kept its tracker export in
+`.beads/issues.jsonl`, written by the commit hooks in `.beads/hooks/` and
+guarded at push by `scripts/check_bd_export_drift.py`. That machinery and its
+tests are retired along with Beads by the separate `.beads/` retirement pull
+request (#157). Until that pull request merges, a checkout whose old hooks are
+still installed can still run the drift check, which tries `bd export` and
+rejects the push if that export fails. Once #157 has merged, there is nothing
+tracker-related to export, stage, or check before a commit or push. Update the
+Linear issue itself (status, comments, Living Workpad) instead.
 
 ### This file is the one to edit; CLAUDE.md is only a pointer
 
@@ -538,9 +328,8 @@ that is this paragraph rather than less coverage.
 instructions and repository conventions go here, in `AGENTS.md`, so there is one copy
 to keep current rather than two that drift.
 
-`bd` manages its own blocks in both files between `BEGIN`/`END` markers and may write
-into `CLAUDE.md` again. That is expected and fine — leave it. Do not restore, expand,
-or re-collapse `CLAUDE.md` to protect the import.
+Beads used to manage its own blocks in both files. Beads is retired, so those
+blocks are gone; keep `CLAUDE.md` as the one-line pointer.
 
 ### A consumer's composition template is an interface, so partials have a contract
 
