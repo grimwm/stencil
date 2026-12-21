@@ -7,21 +7,19 @@ build/
 *.swp
 *.swo
 
-# Beads / Dolt files (added by bd init)
+# Leftover local Beads / Dolt runtime state. Beads is retired (Linear is the
+# ticket tracker now); these stay ignored so old local files are never committed.
 .dolt/
 *.db
 .beads-credential-key
-.beads/proxieddb/
-# Stat cache (size + nanosecond mtime) recording what bd last auto-imported.
-# Per-machine by construction; .beads/.gitignore does not cover it.
-.beads/.auto-import-issues.jsonl
 
 # Claude Code worktrees. .claude/settings.json is tracked, so this cannot be a
 # blanket .claude/ ignore. Without it, a `git add -A` in the shared checkout
 # commits every worktree tree into the repository.
 .claude/worktrees/
 
-# Tracker exports live on the beads-export branch, published by foundry's
-# beads-checkin (foundry-tqd), never on main.
+# The two export lines below are kept until the .beads retirement PR merges,
+# because tests/test_beads_commit_hook.py (removed by that PR) asserts them.
 .beads/issues.jsonl
 .beads/interactions.jsonl
+.beads/
