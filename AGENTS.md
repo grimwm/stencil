@@ -315,7 +315,10 @@ Roll forward from a mistake: `git revert`, or a follow-up commit that fixes it. 
 Until December 2026 this repository kept its tracker export in
 `.beads/issues.jsonl`, written by the commit hooks in `.beads/hooks/` and
 guarded at push by `scripts/check_bd_export_drift.py`. That machinery and its
-tests are retired along with Beads. Tickets now live in Linear, so there is nothing
+tests are retired along with Beads by the separate `.beads/` retirement pull
+request (#157). Until that pull request merges, a checkout whose old hooks are
+still installed can still run the drift check, which tries `bd export` and
+rejects the push if that export fails. Once #157 has merged, there is nothing
 tracker-related to export, stage, or check before a commit or push. Update the
 Linear issue itself (status, comments, Living Workpad) instead.
 
