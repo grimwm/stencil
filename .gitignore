@@ -18,8 +18,4 @@ build/
 # commits every worktree tree into the repository.
 .claude/worktrees/
 
-# The two export lines below are kept until the .beads retirement PR merges,
-# because tests/test_beads_commit_hook.py (removed by that PR) asserts them.
-.beads/issues.jsonl
-.beads/interactions.jsonl
 .beads/
