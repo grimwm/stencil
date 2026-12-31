@@ -65,7 +65,8 @@ name or a shortened commit is refused, because what it names can change under yo
 - The resolved commit is written to `.stencil/stack.json` in the package and, when the
   package has a QED bundle, into a comment at the top of `qed/compose.yml`.
 - A fetched stack may not contain symbolic links, and its templates render in a Jinja
-  sandbox. Neither makes an untrusted stack safe to build.
+  sandbox that sees the stack's own files and your `qed-*` hook templates, not the rest of
+  `templates_dir`. Neither makes an untrusted stack safe to build.
 
 ## Extending a stack
 

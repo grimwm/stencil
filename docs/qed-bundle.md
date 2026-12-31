@@ -1,6 +1,6 @@
 # The QED bundle
 
-A package with a `qed:` key gets a `qed/` folder: everything QED needs to run and grade a
+A package with a `stack:` and a `qed:` key gets a `qed/` folder: everything QED needs to run and grade a
 submission for that assignment. It holds its own compose file, because QED accepts a smaller
 compose dialect than a development machine does, and a grading run has no network.
 
@@ -129,3 +129,5 @@ Files with these names in a `templates_dir` extend or replace parts of the bundl
 | `qed-seed.sql.j2`                | replaces the database seed     |
 
 A project capability with the id `qed-bundle` replaces the built-in bundle altogether.
+
+A zip of `.` leaves `qed/` out, so suites and seed data do not go out with the student files.
