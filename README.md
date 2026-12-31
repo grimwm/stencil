@@ -206,7 +206,8 @@ loads; point `qed.tests` at your own before grading real work.
 
 ## When something goes wrong
 
-A config mistake stops the command, names what is wrong and writes nothing. For a port that
+A config mistake stops the command and names what is wrong, and writes nothing unless it is a
+missing `sql_import` dump. For a port that
 is taken, a missing compose tool or a bundle that scores oddly, see
 [Troubleshooting](docs/troubleshooting.md).
 
