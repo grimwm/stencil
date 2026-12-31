@@ -1,0 +1,25 @@
+# A services folder QED can run: `qed/` beside the package, holding the compose
+# file, the images it builds, the database seed, one test suite per part and
+# the instructions for what the grader uploads. Turned on by a `qed:` key.
+#
+# QED accepts a small compose dialect (no ports, networks, restart or
+# container_name), so this is its own template and everything is installed at
+# image build time: a grading container has no network.
+#
+# The stack adds its web service, linters and Dockerfiles. A project adds to
+# the bundle through templates_dir: qed-compose-services.yml.j2,
+# qed-compose-xqed.yml.j2, qed-readme-rows.md.j2, or replaces
+# qed-grader-instructions.txt.j2, qed-readme-suites.md.j2, qed-seed.sql.j2.
+id: qed-bundle
+activates: qed
+when: "qed and stack"
+templates:
+  - src: qed-compose.yml.j2
+    dest: qed/compose.yml
+  - src: qed-seed-wrapper.j2
+    dest: qed/seed/init.sql
+    when: has_mysql
+  - src: qed-README.md.j2
+    dest: qed/README.md
+  - src: qed-instructions.j2
+    dest: qed/grader-instructions.txt

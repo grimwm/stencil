@@ -11,9 +11,10 @@ The skill describes only what stencil itself emits: `stencil gen`, and the targe
 
 ## What it contains
 
-| Skill            | Purpose                                                                                        |
-| ---------------- | ---------------------------------------------------------------------------------------------- |
-| `docs-and-decks` | Build/verify/troubleshoot the pandoc pipeline; work around a Cowork sandbox that has no Docker |
+| Skill               | Purpose                                                                                        |
+| ------------------- | ---------------------------------------------------------------------------------------------- |
+| `docs-and-decks`    | Build/verify/troubleshoot the pandoc pipeline; work around a Cowork sandbox that has no Docker |
+| `homework-scaffold` | Scaffold an assignment: stack, optional database, and a QED bundle with one suite per part     |
 
 ## Design rule
 

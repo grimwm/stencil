@@ -1,0 +1,18 @@
+{% if qed_info.engine == 'playwright' %}
+# QED container for {{ qed_info.id }}'s Playwright grader. Every part's suite
+# (tests/P<n>.spec.ts) runs in this one image.
+# Image: node:20-trixie-slim
+# Paste everything below this block into the container's build instructions.
+RUN mkdir -p /opt/qed-node-modules && cd /opt/qed-node-modules && echo '{}' > package.json && npm install --no-audit --no-fund @playwright/test@1.57.0
+RUN ln -s /opt/qed-node-modules/node_modules /node_modules
+ENV NODE_PATH=/opt/qed-node-modules/node_modules
+ENV PATH=/opt/qed-node-modules/node_modules/.bin:$PATH
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/qed-playwright-browsers
+RUN npx playwright install --with-deps chromium && chmod -R a+rX /opt/qed-playwright-browsers
+RUN apt-get update && apt-get install -y --no-install-recommends xvfb ffmpeg && rm -rf /var/lib/apt/lists/*
+{% else %}
+# QED container for {{ qed_info.id }}'s shell test suites (test type: shell).
+# Image: debian:trixie-slim
+# Paste everything below this block into the container's build instructions.
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && rm -rf /var/lib/apt/lists/*
+{% endif %}

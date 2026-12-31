@@ -1,0 +1,27 @@
+  web:
+    build:
+      context: .
+      dockerfile: web.Dockerfile
+    volumes:
+      - qed:submission/htdocs:/app
+{% if has_mysql %}
+    depends_on:
+      mysql:
+        condition: service_healthy
+{% endif %}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8000), 2)"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+
+  lint-python:
+    build:
+      context: .
+      dockerfile: lint-python.Dockerfile
+    volumes:
+      - qed:submission/htdocs:/workspace
+    x-qed:
+      check:
+        name: "Python"
+        per_group: true

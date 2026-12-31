@@ -1,0 +1,4 @@
+| `web` | php-fpm, serving the submission's `htdocs`. |
+| `nginx` | Fronts `web`. No phpMyAdmin and no view-source panel. |
+| `lint-php` | PSR-12 (phpcs, pinned in `lint-php.Dockerfile`) once per part. |
+| `lint-html` | html-validate once per part. |

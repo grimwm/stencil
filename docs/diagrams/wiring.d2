@@ -1,0 +1,65 @@
+direction: down
+
+dev: "Development stack (make up)" {
+  php: "php" {
+    net: "network: app-network" {
+      nginx: "nginx\nhost 8000 -> 80"
+      web: "web (php-fpm)\n:9000"
+      pma: "phpMyAdmin"
+      db: "mysql\nhost 3306"
+      nginx -> web: fastcgi
+      nginx -> pma: "/phpMyAdmin/"
+      web -> db
+      pma -> db
+    }
+    htdocs: "./htdocs" {shape: page}
+    vol: "volume mysql_data" {shape: cylinder}
+    htdocs -> net.nginx: "/var/www/html"
+    htdocs -> net.web: "/var/www/html"
+    vol -> net.db
+  }
+
+  static: "static" {
+    web: "web (nginx)\nWEB_PORT:-8000 -> 80"
+    lint: "lint-html"
+    htdocs: "./htdocs" {shape: page}
+    htdocs -> web: "/usr/share/nginx/html (ro)"
+    htdocs -> lint: "/workspace (ro)"
+  }
+
+  node: "node" {
+    web: "web (node server.js)\nWEB_PORT:-8000 -> 3000"
+    lint: "lint-node (ESLint)"
+    htdocs: "./htdocs" {shape: page}
+    htdocs -> web: "/app"
+    htdocs -> lint: "/workspace (ro)"
+  }
+
+  python: "python" {
+    web: "web (gunicorn app:app)\nWEB_PORT:-8000 -> 8000"
+    lint: "lint-python (ruff)"
+    htdocs: "./htdocs" {shape: page}
+    htdocs -> web: "/app"
+    htdocs -> lint: "/workspace (ro)"
+  }
+
+  custom: "custom" {
+    web: "web (your Dockerfile)\nWEB_PORT:-8000 -> port"
+    lint: "lint-custom (your command)"
+    htdocs: "./htdocs" {shape: page}
+    htdocs -> web: "app_dir"
+    htdocs -> lint: "/workspace (ro)"
+  }
+}
+
+grading: "Grading in QED (qed/compose.yml): no published ports, no network downloads" {
+  sub: "submission htdocs/" {shape: page}
+  grader: "grader\nruns tests/P1..Pn"
+  web: "web\n(php stack: nginx in front of web)"
+  lint: "lint services"
+  db: "mysql (optional)\nseeded from ./seed"
+  sub -> web
+  sub -> lint
+  web -> db
+  grader -> web: HTTP
+}

@@ -1,0 +1,23 @@
+# The student's Node app: htdocs/server.js listens on $PORT. Linted by ESLint.
+id: node
+description: Node LTS app server, ESLint
+extends: static
+port: 3000
+lint: [lint-node]
+remove:
+  - .stencil/lint-html.Dockerfile
+  - .stencil/lint-html.sh
+  - lint-html.Dockerfile
+  - lint-html.sh
+templates:
+  - {src: Dockerfile, dest: .stencil/Dockerfile, when: has_web}
+  - {src: lint-node.Dockerfile, dest: .stencil/lint-node.Dockerfile, when: has_web}
+  - {src: lint-node.sh, dest: .stencil/lint-node.sh, when: has_web}
+  - {src: eslint.config.mjs, dest: .stencil/eslint.config.mjs, when: has_web}
+qed:
+  base_url: http://web:3000
+  files:
+    - {src: Dockerfile, dest: web.Dockerfile}
+    - {src: lint-node.Dockerfile, dest: lint-node.Dockerfile}
+    - {src: lint-node.sh, dest: lint-node.sh}
+    - {src: eslint.config.mjs, dest: eslint.config.mjs}

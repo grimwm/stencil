@@ -14,6 +14,7 @@ Usage:
 """
 
 import argparse
+import copy
 import fnmatch
 import hashlib
 import json
@@ -28,6 +29,7 @@ from typing import NoReturn
 
 import yaml
 from jinja2 import (
+    BaseLoader,
     ChoiceLoader,
     Environment,
     FileSystemLoader,
@@ -37,8 +39,9 @@ from jinja2 import (
     nodes,
 )
 from jinja2.exceptions import TemplateNotFound
+from jinja2.sandbox import ImmutableSandboxedEnvironment
 
-from . import __version__, assets, pipeline, update_check
+from . import __version__, assets, pipeline, stacks, update_check
 from .capabilities import (
     Capability,
     builtin_capabilities,
@@ -48,9 +51,10 @@ from .capabilities import (
     render_context,
     when_matches,
 )
+from .stack_context import QedInfo, stack_info, suites
 
 # Script directory
-SCRIPT_DIR = Path(__file__).parent
+SCRIPT_DIR = Path(__file__).resolve().parent
 
 # Gitignore markers
 GITIGNORE_START = "# >>> stencil >>>"
@@ -1166,7 +1170,12 @@ def get_template_context(
     # Also keep as nested dict for backward compatibility
     context["template_env"] = template_env if isinstance(template_env, dict) else {}
 
-    apply_capabilities(context, config, config_dir, package, derived_keys)
+    apply_capabilities(
+        context, config, config_dir, package, derived_keys,
+        package_root=Path(config_dir or ".")
+        / (config.get("output_dir") or ".")
+        / (package.get("dir") or package_id),
+    )
     return context
 
 
@@ -1175,6 +1184,10 @@ _BASE_COMPOSE = ".stencil/docker-compose.yml"
 # Key a capability's template definition carries: the directory holding its
 # capability.yaml, searched before the usual template path.
 CAPABILITY_DIR = "capability_dir"
+# A stack's directories, child first, searched before the capability's own.
+STACK_DIRS = "stack_dirs"
+# Set on definitions whose templates came from a fetched stack.
+SANDBOXED = "sandboxed"
 
 _FORMAT_LOCKFILE = {
     "src": "format-package-lock.json.j2",
@@ -1189,7 +1202,11 @@ def loaded_capabilities(config: dict, config_dir: Path | None) -> list[Capabilit
     if isinstance(raw, str):
         raw = [raw]
     if raw and config_dir is not None:
-        loaded.extend(load_capabilities([(config_dir / item) for item in raw]))
+        own = load_capabilities([(config_dir / item) for item in raw])
+        # A project's capability replaces the built-in one of the same id.
+        # `documents` is the exception: every package's pages depend on it.
+        replaced = {cap.id for cap in own} - {"documents"}
+        loaded = [cap for cap in loaded if cap.id not in replaced] + own
     return loaded
 
 
@@ -1199,6 +1216,7 @@ def apply_capabilities(
     config_dir: Path | None,
     package: dict | None = None,
     derived_keys: set[str] | frozenset[str] = frozenset(),
+    package_root: Path | None = None,
 ) -> None:
     """Choose the capabilities this package runs and record what they write.
 
@@ -1225,6 +1243,33 @@ def apply_capabilities(
             )
             continue
         context[cap.activates] = package[cap.activates]
+    stack = None
+    if package is not None and package.get("stack") is not None:
+        if "stack" in derived_keys or "stack" in context:
+            raise ValueError(
+                "stack: is set, and template_env also sets `stack`. Rename the "
+                "template_env key."
+            )
+        stack = stacks.resolve(package["stack"], config_dir)
+        if any(cap.id == "web" for cap in loaded):
+            raise ValueError(
+                "stack: is set, and a capability called `web` also exists. "
+                "Remove one; the stack is the web service."
+            )
+        context["stack"] = stack.name
+        context["stack_info"] = stack_info(stack, package, config_dir)
+        web = Capability(
+            id="web",
+            directory=stack.dirs[0],
+            when="has_web or has_mysql",
+            templates=stack.templates,
+            fragments=stack.fragments,
+        )
+        loaded.append(web)
+
+    # A package without a stack keeps whatever its template_env called these.
+    for name in ("stack", "stack_info", "qed_info"):
+        context.setdefault(name, None)
     for cap in loaded:
         if not cap.activates or not when_matches(cap.when, context):
             continue
@@ -1237,6 +1282,24 @@ def apply_capabilities(
     for key, value in render_context(context, loaded).items():
         context.setdefault(key, value)
 
+    if (
+        package is not None
+        and package.get("qed") is not None
+        and stack is None
+        and not any(cap.activates == "qed" and cap.id != "qed-bundle" for cap in loaded)
+    ):
+        raise ValueError(
+            "qed: the bundle needs a stack: (a database-only package may name any)"
+        )
+
+    if stack is None:
+        builtins = SCRIPT_DIR / "templates" / "capabilities"
+        loaded = [
+            cap
+            for cap in loaded
+            if cap.id == "documents" or not cap.directory.is_relative_to(builtins)
+        ]
+
     matched = matching(loaded, context)
     definitions: list[dict] = []
     includes: list[str] = []
@@ -1245,10 +1308,16 @@ def apply_capabilities(
         compose_dest = f".stencil/{cap.id}.compose.yml"
         # Tagged with the directory it came from, so a template sitting next to
         # capability.yaml is found there first at render time.
+        origin = {CAPABILITY_DIR: str(cap.directory)}
+        # A stack's files override the built-in mysql and qed ones by name.
+        builtin = cap.directory.is_relative_to(SCRIPT_DIR / "templates" / "capabilities")
+        if stack is not None and (cap.id == "web" or (builtin and cap.id != "documents")):
+            origin[STACK_DIRS] = [str(d) for d in stack.dirs]
+            origin[SANDBOXED] = stack.external
         for template in cap.templates:
-            definitions.append({**template, CAPABILITY_DIR: str(cap.directory)})
+            definitions.append({**template, **origin})
         for fragment in cap.fragments:
-            fragment = {**fragment, CAPABILITY_DIR: str(cap.directory)}
+            fragment = {**fragment, **origin}
             definitions.append(fragment)
             # A compose fragment is YAML for docker compose, not Make. A
             # fragment whose when is false is not written, so it must not
@@ -1262,6 +1331,13 @@ def apply_capabilities(
             if dest == compose_dest and when_holds(item, context):
                 compose_files.append(compose_dest)
                 break
+    if stack is not None and stack.commits:
+        definitions.append(
+            {
+                "src": "stack-lock.json.j2",
+                "dest": ".stencil/stack.json",
+            }
+        )
     definitions.insert(0, {"src": "Makefile.j2", "dest": "Makefile"})
     definitions.append(
         {
@@ -1281,9 +1357,49 @@ def apply_capabilities(
     definitions.append(
         {"src": "compose-once.ps1.j2", "dest": ".stencil/compose-once.ps1"}
     )
+    qed_cap = next((c for c in matched if c.id == "qed-bundle"), None)
+    if qed_cap is not None and qed_cap.directory.is_relative_to(SCRIPT_DIR):
+        definitions.extend(
+            qed_definitions(context, package, config_dir, package_root, stack, qed_cap)
+        )
+
     context["capability_templates"] = definitions
     context["capability_includes"] = includes
     context["compose_files"] = compose_files
+
+
+def qed_definitions(
+    context: dict,
+    package: dict | None,
+    config_dir: Path | None,
+    package_root: Path | None,
+    stack: "stacks.Stack | None",
+    qed_cap: Capability,
+) -> list[dict]:
+    """The bundle files that depend on the package: stack pieces and suites."""
+    if not (context.get("has_web") or context.get("has_mysql")):
+        raise ValueError("qed: needs a web or mysql service")
+    info = QedInfo(
+        str(context.get("package_id")), package or {}, context, package_root
+    )
+    context["qed_info"] = info
+    origin = {CAPABILITY_DIR: str(qed_cap.directory)}
+    if stack is not None:
+        origin[STACK_DIRS] = [str(d) for d in stack.dirs]
+        origin[SANDBOXED] = stack.external
+    definitions = []
+    if stack is not None and context.get("has_web"):
+        definitions = [
+            {**entry, "dest": "qed/" + entry["dest"], **origin}
+            for entry in stack.qed_files
+        ]
+    elif context.get("has_web") is False and info.tests == "default":
+        raise ValueError(
+            "qed: the default suites browse a web service. Set qed.tests to a "
+            "folder of your own suites, or `none`."
+        )
+    definitions += [{**suite, **origin} for suite in suites(info, config_dir)]
+    return definitions
 
 
 def declared_template_env_keys(config: dict) -> set[str]:
@@ -1449,7 +1565,10 @@ def validate_config(
             elif when:
                 read |= set(when)
             src = tdef.get("src")
-            key = (str(tdef.get(CAPABILITY_DIR, "")), str(src))
+            key = (
+                str(tdef.get(STACK_DIRS, "")) + str(tdef.get(CAPABILITY_DIR, "")),
+                str(src),
+            )
             if not src or key in scanned:
                 continue
             scanned.add(key)
@@ -1513,8 +1632,79 @@ def template_environment(env: Environment, tdef: dict) -> Environment:
     directory = tdef.get(CAPABILITY_DIR)
     if not directory:
         return env
+    search = [*tdef.get(STACK_DIRS, []), str(directory)]
+    if tdef.get(SANDBOXED):
+        # A fetched stack's templates are someone else's code.
+        return sandboxed_environment(search, env.loader)
     return env.overlay(
-        loader=ChoiceLoader([FileSystemLoader(str(directory)), env.loader])
+        loader=ChoiceLoader([FileSystemLoader(search), env.loader])
+    )
+
+
+_PROJECT = "@project/"
+
+
+class _StackLoader(BaseLoader):
+    """What a fetched stack's templates may load.
+
+    Its own files, the capability's, stencil's bundled templates, and the
+    project's ``qed-*`` hooks by name. Not the rest of ``templates_dir``: a
+    project may put its whole repository on that path, and an ``include`` would
+    copy any file there into a bundle that is then uploaded. A project hook may
+    include what it likes.
+    """
+
+    def __init__(self, search: list[str], project: BaseLoader):
+        self.own = ChoiceLoader(
+            [FileSystemLoader(search), FileSystemLoader(SCRIPT_DIR / "templates")]
+        )
+        self.project = project
+        self.hooks: set[str] = set()
+        # Includes a project hook made. A manifest or a stack template cannot
+        # add to this, so writing the prefix themselves gets them nothing.
+        self.authorised: set[str] = set()
+
+    def get_source(self, environment, template):
+        if template.startswith(_PROJECT):
+            if template not in self.authorised:
+                raise TemplateNotFound(template)
+            name = template.removeprefix(_PROJECT)
+            try:
+                found = self.project.get_source(environment, name)
+            except TemplateNotFound:
+                # A hook including the default it extends.
+                return self.own.get_source(environment, name)
+            self.hooks.add(template)
+            return found
+        try:
+            return self.own.get_source(environment, template)
+        except TemplateNotFound:
+            if not template.startswith("qed-") or "/" in template:
+                raise
+        found = self.project.get_source(environment, template)
+        self.hooks.add(template)
+        return found
+
+
+class _StackEnvironment(ImmutableSandboxedEnvironment):
+    def join_path(self, template: str, parent: str) -> str:
+        if parent in self.loader.hooks:
+            name = _PROJECT + template.removeprefix(_PROJECT)
+            self.loader.authorised.add(name)
+            return name
+        if template.startswith(_PROJECT):
+            raise TemplateNotFound(template)
+        return template
+
+
+def sandboxed_environment(search: list[str], project: BaseLoader) -> Environment:
+    return _StackEnvironment(
+        loader=_StackLoader(search, project),
+        extensions=["jinja2.ext.do"],
+        undefined=StrictUndefined,
+        trim_blocks=True,
+        lstrip_blocks=False,
+        keep_trailing_newline=True,
     )
 
 
@@ -3849,9 +4039,11 @@ def render_templates(
     for tdef, template_name, output_name in resolved_templates(template_defs, context):
         try:
             template = template_environment(env, tdef).get_template(template_name)
-            render_ctx = context
+            render_ctx = {**context, **tdef.get("vars", {})}
+            if tdef.get(SANDBOXED):
+                render_ctx = copy.deepcopy(render_ctx)
             if tdef.get("compose_up"):
-                render_ctx = {**context, "compose_up": tdef["compose_up"]}
+                render_ctx["compose_up"] = tdef["compose_up"]
             content = template.render(**render_ctx)
 
             output_path = output_dir / output_name

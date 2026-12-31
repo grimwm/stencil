@@ -1,0 +1,23 @@
+# Your own Dockerfile and lint command. stencil still wires compose, grading
+# and the QED bundle around them. The app under htdocs/ is mounted at
+# `app_dir`; the image must not COPY it (the QED build context is qed/ only).
+id: custom
+description: Instructor-supplied Dockerfile and lint command
+extends: static
+lint: [lint-custom]
+port: 8080
+settings:
+  dockerfile: Dockerfile
+  lint: ""
+  app_dir: /app
+remove:
+  - .stencil/lint-html.Dockerfile
+  - .stencil/lint-html.sh
+  - lint-html.Dockerfile
+  - lint-html.sh
+templates:
+  - {src: Dockerfile.j2, dest: .stencil/Dockerfile, when: has_web}
+qed:
+  base_url: "http://web:{port}"
+  files:
+    - {src: Dockerfile.j2, dest: web.Dockerfile}

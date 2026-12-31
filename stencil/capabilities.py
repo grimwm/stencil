@@ -15,7 +15,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
-from jinja2 import Environment, TemplateSyntaxError, UndefinedError, meta
+from jinja2 import TemplateSyntaxError, UndefinedError, meta
+from jinja2.sandbox import ImmutableSandboxedEnvironment
 
 MANIFEST = "capability.yaml"
 _IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -38,13 +39,15 @@ DERIVED_NAMES = frozenset({
     "has_services",
     "has_package_output_dir",
     "has_pre_build",
+    "stack",
 })
 
 # A ``when`` expression is a question about the context. A name the package did
 # not set is ``None``, so ``grading is none`` is true and a comparison the
 # value cannot answer does not match. Template bodies keep StrictUndefined;
 # this environment is only for ``when``.
-_WHEN_ENV = Environment()
+# Sandboxed: a fetched stack's manifest supplies `when` expressions too.
+_WHEN_ENV = ImmutableSandboxedEnvironment()
 
 
 @dataclass

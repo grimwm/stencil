@@ -110,6 +110,25 @@ jobs:
       # behaviours this depends on in the fast tier.
       - run: pytest -v -n auto --dist loadfile
 
+  # GitHub does not render D2, so the docs embed committed SVGs. This fails the
+  # run when a .d2 changed without its SVG being rendered again.
+  diagrams:
+    name: diagrams are current
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      # One pinned d2, verified by checksum: another version lays out
+      # differently and would report every diagram as stale.
+      - name: Install d2
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/d2.tar.gz" \
+            https://github.com/terrastruct/d2/releases/download/v0.12.0/d2-v0.12.0-linux-amd64.tar.gz
+          echo "8daa31858e841345798c8b1ab54ef815f07b3f4318f39e764784d23178124001  $RUNNER_TEMP/d2.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/d2.tar.gz" -C "$RUNNER_TEMP"
+
+      - run: D2="$RUNNER_TEMP/d2-v0.12.0/bin/d2" scripts/render_diagrams.sh --check
+
   lint:
     name: pre-commit
     runs-on: ubuntu-latest

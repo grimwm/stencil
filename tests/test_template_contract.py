@@ -67,6 +67,8 @@ CONTRACT = {
     # OUT_HOST is a make variable defined in Makefile-doc.j2, not a context
     # key, so clean-pkg reads nothing new from the context.
     "Makefile-pkg.j2": {
+        # Optional (`is defined`): set only for a package with a QED bundle.
+        "qed_info",
         "docs",
         "has_package_sources",
         "name",

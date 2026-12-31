@@ -537,10 +537,45 @@ slide breaks, layout fences, presenter-only content, present mode and printing -
 | `package_sources`         | No       | What `pkg` puts into `package_name` (zip default: `[htdocs]`); a glob expands sorted, a directory means every file under it, recursively, anything else is used as written              |
 | `package_include_stencil` | No       | `true` puts `.stencil/` and `.stencil-manifest.json` into a zip of `.`, which otherwise leaves both out. Only for `package_type: zip` with `package_sources: [.]`                       |
 | `services`                | No       | Docker services: `web`, `mysql`                                                                                                                                                         |
+| `stack`                   | No       | The web stack to generate: `php`, `static`, `node`, `python`, `custom`, a folder, or a pinned git reference                                                                             |
+| `stack_settings`          | No       | Values for the settings the stack declares                                                                                                                                              |
+| `qed`                     | No       | Writes a QED services folder: `parts`, `tests`, `grader`, `id`, `source`                                                                                                                |
 | `deps_script`             | No       | Install scripts keyed by OS                                                                                                                                                             |
 
 All package fields are available as template context variables. Custom fields can be added and
 accessed in your templates.
+
+## Stacks and the QED bundle
+
+`services: [web]` says a package has a web service; `stack:` says which one. Without `stack:`
+stencil writes no web or database files of its own, so a project that generates those from its
+own capabilities is unaffected.
+
+```yaml
+packages:
+  hw1:
+    package_type: zip
+    package_name: hw1.zip
+    services: [web, mysql]
+    stack: node
+    qed:
+      parts: [p1, p2]
+```
+
+- A stack is a folder with a `stack.yaml`: built in, local (`./stacks/mine`) or a git
+  repository pinned to a tag or a full commit. `extends:` inherits one stack into another.
+  [docs/stacks.md](docs/stacks.md) is the reference for the format.
+- `mysql` is optional beside any stack. A package with only `services: [mysql]` still names a
+  `stack:`.
+- `qed:` writes `qed/`, the services folder QED runs. [docs/qed-bundle.md](docs/qed-bundle.md)
+  covers its keys, test suites and upload steps.
+- The stack is the web service, so a `capabilities_dir` capability called `web` cannot be
+  combined with `stack:`. A project capability with the id `mysql` or `qed-bundle` replaces
+  the built-in one.
+- A stack fetched from git records its resolved commit in `.stencil/stack.json`.
+
+A stack also adds Makefile targets: `up`, `down`, `ps`, `lint` and one target per linter. The
+`php` stack adds `fix` and `prune` as well.
 
 ## Makefile Targets
 

@@ -127,5 +127,6 @@ stencil = [
     "templates/.*",
     "templates/**/*",
     "templates/**/.*",
+    "stacks/**/*",
     "assets/*",
 ]

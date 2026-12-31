@@ -1,0 +1,22 @@
+# The student's WSGI app: htdocs/app.py exposes `app` (Flask or plain WSGI),
+# served by gunicorn. Linted by ruff.
+id: python
+description: Python WSGI app behind gunicorn, ruff
+extends: static
+port: 8000
+lint: [lint-python]
+remove:
+  - .stencil/lint-html.Dockerfile
+  - .stencil/lint-html.sh
+  - lint-html.Dockerfile
+  - lint-html.sh
+templates:
+  - {src: Dockerfile, dest: .stencil/Dockerfile, when: has_web}
+  - {src: lint-python.Dockerfile, dest: .stencil/lint-python.Dockerfile, when: has_web}
+  - {src: lint-python.sh, dest: .stencil/lint-python.sh, when: has_web}
+qed:
+  base_url: http://web:8000
+  files:
+    - {src: Dockerfile, dest: web.Dockerfile}
+    - {src: lint-python.Dockerfile, dest: lint-python.Dockerfile}
+    - {src: lint-python.sh, dest: lint-python.sh}

@@ -1,0 +1,56 @@
+services:
+  mysql:
+    image: docker.io/library/mysql:9.5
+    environment:
+      MYSQL_ROOT_PASSWORD: rootsecret
+      MYSQL_USER: app
+      MYSQL_PASSWORD: secret
+      MYSQL_DATABASE: app_db
+    volumes:
+      - mysql_data:/var/lib/mysql
+    ports:
+      # This machine only: the passwords above are in every copy of the package.
+      - "127.0.0.1:${MYSQL_PORT:-3306}:3306"
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-u", "root", "-prootsecret"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  lint-sql:
+    image: docker.io/sqlfluff/sqlfluff:4.5.0
+    volumes:
+      - ../db:/project/db:ro,z
+      - ./.sqlfluff:/project/.sqlfluff:ro,z
+    working_dir: /project
+    entrypoint:
+      - sh
+      - -c
+      - |
+        if find db -name '*.sql' -type f 2>/dev/null | grep -q .; then
+          sqlfluff lint --config .sqlfluff --ignore parsing db
+        else
+          echo "No SQL files found to lint"
+        fi
+    restart: "no"
+
+  fix-sql:
+    image: docker.io/sqlfluff/sqlfluff:4.5.0
+    volumes:
+      - ../db:/project/db:z
+      - ./.sqlfluff:/project/.sqlfluff:ro,z
+    working_dir: /project
+    entrypoint:
+      - sh
+      - -c
+      - |
+        if find db -name '*.sql' -type f 2>/dev/null | grep -q .; then
+          sqlfluff fix --config .sqlfluff --ignore parsing db
+        else
+          echo "No SQL files found to fix"
+        fi
+    restart: "no"
+
+volumes:
+  mysql_data:

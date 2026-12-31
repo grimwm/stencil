@@ -1,0 +1,20 @@
+# PHP-FPM behind nginx, with PHP and HTML linters.
+id: php
+description: PHP-FPM behind nginx, PHP and HTML lint
+templates:
+  - {src: Dockerfile, dest: .stencil/Dockerfile, when: has_web}
+  - {src: nginx.conf.j2, dest: .stencil/nginx.conf}
+  - {src: nginx-case-index.sh, dest: .stencil/nginx-case-index.sh}
+fragments:
+  - {src: web.mk.j2, dest: .stencil/web.mk, when: has_web}
+  - {src: web.compose.yml.j2, dest: .stencil/web.compose.yml, when: has_web}
+qed:
+  base_url: http://nginx
+  files:
+    - {src: qed/web.Dockerfile, dest: web.Dockerfile}
+    - {src: qed/nginx.conf.j2, dest: nginx.conf}
+    - {src: nginx-case-index.sh, dest: nginx-case-index.sh}
+    - {src: qed/lint-php.Dockerfile, dest: lint-php.Dockerfile}
+    - {src: qed/lint-php.sh, dest: lint-php.sh}
+    - {src: qed/lint-html.Dockerfile, dest: lint-html.Dockerfile}
+    - {src: qed/lint-html.sh, dest: lint-html.sh}

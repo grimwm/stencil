@@ -1,0 +1,75 @@
+# The long-running half of the stack, and the targets that drive it.
+#
+# Shared by the `web` and `mysql` capabilities rather than owned by either,
+# because a package can have one, the other, or both, and `up` must bring up
+# whatever it has exactly once. web.mk includes this unconditionally; mysql.mk
+# includes it only when there is no web, so a web+mysql package gets one copy.
+# nginx is in SERVICES for both: it serves htdocs when there is a web service
+# and proxies phpMyAdmin when there is a database.
+
+# Services that run persistently
+SERVICES = {{ services | join(' ') }}{% if 'nginx' not in services %} nginx{% endif %}{% if has_mysql and 'phpMyAdmin' not in services %} phpMyAdmin{% endif %}
+
+
+.PHONY: up down ps prune
+
+ifeq ($(OS),Windows_NT)
+up: ## Start the development environment
+	$(STENCIL_COMPOSE) pull $(SERVICES)
+	$(STENCIL_COMPOSE) up -d --build $(SERVICES)
+	@powershell -NoProfile -Command "Write-Host ''; Write-Host 'Services are running:'"
+{# Host ports are the ones in nginx.compose.yml.j2 and mysql.compose.yml.j2.
+   Asking `compose port nginx 80` on Docker Desktop prints
+   "no port 80/tcp for container ..." and an empty URL. The host port is 8000. #}
+{% if has_web %}
+	@powershell -NoProfile -Command "Write-Host '  nginx:  http://localhost:8000'"
+{% endif %}
+{% if has_mysql %}
+	@powershell -NoProfile -Command "Write-Host '  phpMyAdmin: http://localhost:8000/phpMyAdmin/'"
+	@powershell -NoProfile -Command "Write-Host '  mysql:  localhost:3306'"
+{% endif %}
+{% if has_web %}
+	@powershell -NoProfile -Command "Write-Host '  php-fpm: (internal, accessed via nginx)'"
+{% endif %}
+else
+up: ## Start the development environment
+	$(STENCIL_COMPOSE) pull $(SERVICES)
+	$(STENCIL_COMPOSE) up -d --build $(SERVICES)
+	@echo ""
+	@echo "Services are running:"
+{% if has_web %}
+	@printf "  nginx:  http://localhost:%s\n" "$$($(STENCIL_COMPOSE) port nginx 80 | cut -d: -f2)"
+{% endif %}
+{% if has_mysql %}
+	@printf "  phpMyAdmin: http://localhost:%s/phpMyAdmin/\n" "$$($(STENCIL_COMPOSE) port nginx 80 | cut -d: -f2)"
+	@printf "  mysql:  localhost:%s\n" "$$($(STENCIL_COMPOSE) port mysql 3306 | cut -d: -f2)"
+{% endif %}
+{% if has_web %}
+	@echo "  php-fpm: (internal, accessed via nginx)"
+{% endif %}
+endif
+
+down: ## Stop the development environment
+	$(STENCIL_COMPOSE) down $(SERVICES)
+
+ps: ## Show status of running containers
+	$(STENCIL_COMPOSE) ps
+
+ifeq ($(OS),Windows_NT)
+prune: down ## Remove all unused Docker resources (containers, images, volumes, networks)
+	@echo WARNING: This will remove ALL unused Docker containers, images, volumes, and networks!
+	@echo This action cannot be undone.
+	@powershell -NoProfile -Command "$$confirm = Read-Host 'Are you sure you want to continue? Type yes to confirm'; if ($$confirm -match '^(y|yes)$$') { Write-Host 'Pruning Docker system...'; $(STENCIL_CONTAINER) system prune -af --volumes } else { Write-Host 'Operation cancelled.' }"
+else
+prune: down ## Remove all unused Docker resources (containers, images, volumes, networks)
+	@echo "WARNING: This will remove ALL unused Docker containers, images, volumes, and networks!"
+	@echo "This action cannot be undone."
+	@printf "Are you sure you want to continue? Type 'yes' to confirm: "; \
+	read confirm; \
+	if [ "$$confirm" = "yes" ] || [ "$$confirm" = "YES" ] || [ "$$confirm" = "y" ] || [ "$$confirm" = "Y" ]; then \
+		echo "Pruning Docker system..."; \
+		$(STENCIL_CONTAINER) system prune -af --volumes; \
+	else \
+		echo "Operation cancelled."; \
+	fi
+endif

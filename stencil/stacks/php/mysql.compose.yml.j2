@@ -1,0 +1,83 @@
+services:
+  mysql:
+    image: docker.io/library/mysql:9.5
+    environment:
+      MYSQL_ROOT_PASSWORD: rootsecret
+      MYSQL_USER: app
+      MYSQL_PASSWORD: secret
+      MYSQL_DATABASE: app_db
+    volumes:
+      - mysql_data:/var/lib/mysql
+    ports:
+      - "3306:3306"
+    networks:
+      - app-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-prootsecret"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  phpMyAdmin:
+    image: docker.io/library/phpmyadmin:latest
+    environment:
+      PMA_HOST: mysql
+      PMA_PORT: 3306
+      PMA_USER: root
+      PMA_PASSWORD: rootsecret
+      # Public URL. nginx strips /phpMyAdmin/ before the request arrives, so
+      # the app has to be told the path the browser uses.
+      PMA_ABSOLUTE_URI: http://localhost:8000/phpMyAdmin/
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - app-network
+    restart: unless-stopped
+{% if not has_web %}
+
+{% include 'nginx.compose.yml.j2' %}
+{% endif %}
+
+  lint-sql:
+    image: docker.io/sqlfluff/sqlfluff:latest
+    volumes:
+      - ../db:/project/db:ro,z
+      - .sqlfluff:/project/.sqlfluff:ro,z
+    working_dir: /project
+    entrypoint:
+      - sh
+      - -c
+      - |
+        if find db -name 'p*.sql' -type f 2>/dev/null | grep -q .; then
+          find db -name 'p*.sql' -type f -print0 2>/dev/null | xargs -0 sqlfluff lint --config .sqlfluff --ignore parsing
+        else
+          echo "No SQL files found to lint"
+        fi
+    restart: "no"
+
+  fix-sql:
+    image: docker.io/sqlfluff/sqlfluff:latest
+    volumes:
+      - ../db:/project/db:z
+      - .sqlfluff:/project/.sqlfluff:ro,z
+    working_dir: /project
+    entrypoint:
+      - sh
+      - -c
+      - |
+        if find db -name 'p*.sql' -type f 2>/dev/null | grep -q .; then
+          find db -name 'p*.sql' -type f -print0 2>/dev/null | xargs -0 sqlfluff fix --config .sqlfluff --ignore parsing 2>&1 | grep -v "templating/parsing"
+        else
+          echo "No SQL files found to fix"
+        fi
+    restart: "no"
+
+networks:
+  app-network:
+    driver: bridge
+
+volumes:
+  mysql_data:

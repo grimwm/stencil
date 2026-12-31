@@ -1,0 +1,29 @@
+  nginx:
+    image: docker.io/library/nginx:latest
+    ports:
+      - "8000:80"
+    volumes:
+      - ../htdocs:/var/www/html:z
+      # `./` is required. podman-compose treats a source that does not start
+      # with `.`, `/`, or `~` as a named volume, and nginx.conf is a file.
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro,z
+      - ./nginx-case-index.sh:/nginx-case-index.sh:ro,z
+    entrypoint: ["sh", "/nginx-case-index.sh"]
+{% if has_mysql %}
+    # Makes the entrypoint create htdocs/phpMyAdmin so the autoindex of /
+    # lists it. nginx.conf proxies that path; the directory stays empty.
+    environment:
+      NGINX_PMA_INDEX: "1"
+{% endif %}
+    depends_on:
+{% if has_web %}
+      web:
+        condition: service_healthy
+{% endif %}
+{% if has_mysql %}
+      phpMyAdmin:
+        condition: service_started
+{% endif %}
+    networks:
+      - app-network
+    restart: unless-stopped

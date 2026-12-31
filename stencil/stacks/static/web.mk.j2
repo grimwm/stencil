@@ -1,0 +1,26 @@
+# The web service and its linters.
+.PHONY: up down ps lint{% for name in stack_info.lint %} {{ name }}{% endfor %}
+
+
+up: ## Start the development environment
+	$(STENCIL_COMPOSE) up -d --build web{% if has_mysql %} mysql{% endif %}
+
+	@echo "web is on port 8000, or the WEB_PORT you set"
+
+down: ## Stop the development environment
+	$(STENCIL_COMPOSE) down
+
+ps: ## Show status of running containers
+	$(STENCIL_COMPOSE) ps
+{% for name in stack_info.lint %}
+
+{{ name }}: ## Run {{ name }}
+	$(STENCIL_COMPOSE) build {{ name }}
+	$(call compose_once,{{ name }})
+{% endfor %}
+
+lint: {{ stack_info.lint | join(' ') }} ## Lint the code
+{% if package_type == "zip" %}
+
+pkg: lint
+{% endif %}

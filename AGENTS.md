@@ -204,6 +204,12 @@ filters that do the real work — `hidden-filter` (WITH= variants), `mermaid-fig
 
 ## Conventions & Patterns
 
+`services: [web]` plus `stack:` picks a stack plugin: `stencil/stacks/<name>/`
+(`stacks.py` loads them; `docs/stacks.md` is the format). A stack's files override
+the built-in `mysql` and `qed-bundle` capability files of the same name. The `php`
+stack reproduces one consumer's dev and QED files byte for byte, including its
+unpinned dev-only linters; change its output deliberately.
+
 ### All changes go through a pull request
 
 **Never commit directly to `main`.** Branch, open a PR (draft is fine), then merge.

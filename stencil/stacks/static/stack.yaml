@@ -1,0 +1,17 @@
+# Plain HTML and CSS served by nginx, with an HTML linter. The simplest stack,
+# and the one node, python and custom extend.
+id: static
+description: Static HTML/CSS behind nginx, html-validate
+port: 80
+lint: [lint-html]
+templates:
+  - {src: lint-html.Dockerfile, dest: .stencil/lint-html.Dockerfile, when: has_web}
+  - {src: lint-html.sh, dest: .stencil/lint-html.sh, when: has_web}
+fragments:
+  - {src: web.mk.j2, dest: .stencil/web.mk, when: has_web}
+  - {src: web.compose.yml.j2, dest: .stencil/web.compose.yml, when: has_web}
+qed:
+  base_url: http://web
+  files:
+    - {src: lint-html.Dockerfile, dest: lint-html.Dockerfile}
+    - {src: lint-html.sh, dest: lint-html.sh}
