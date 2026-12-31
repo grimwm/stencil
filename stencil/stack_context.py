@@ -41,12 +41,16 @@ def stack_info(stack: stacks.Stack, package: dict, config_dir: Path | None) -> d
     # The custom stack: the instructor's own Dockerfile and lint command.
     if "dockerfile" in settings:
         root = Path(config_dir) if config_dir is not None else Path.cwd()
-        # A fetched stack's own default does not choose which of your files is
-        # copied into the bundle; only your stack_settings does.
-        named = settings["dockerfile"]
-        if stack.external:
-            named = overrides.get("dockerfile", "Dockerfile")
-        path = (root / str(named)).resolve()
+        # Behind a fetched stack, only you choose which of your files is copied
+        # into the bundle: stack_settings, or a stack folder of your own.
+        if stack.external and not (
+            "dockerfile" in overrides or "dockerfile" in stack.own_settings
+        ):
+            raise ValueError(
+                "stack_settings.dockerfile: name your Dockerfile. A fetched stack "
+                "does not choose which of your files goes into the bundle."
+            )
+        path = (root / str(settings["dockerfile"])).resolve()
         if not path.is_relative_to(root.resolve()):
             raise ValueError("stack_settings.dockerfile must be inside the config folder")
         if not path.is_file():

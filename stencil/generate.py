@@ -54,7 +54,7 @@ from .capabilities import (
 from .stack_context import QedInfo, stack_info, suites
 
 # Script directory
-SCRIPT_DIR = Path(__file__).parent
+SCRIPT_DIR = Path(__file__).resolve().parent
 
 # Gitignore markers
 GITIGNORE_START = "# >>> stencil >>>"

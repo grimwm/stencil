@@ -59,6 +59,8 @@ class Stack:
     settings: dict = field(default_factory=dict)
     # Set when any link of the chain came from git.
     external: bool = False
+    # Settings keys your own local stack folders set: not built in, not fetched.
+    own_settings: set = field(default_factory=set)
     commits: list[dict] = field(default_factory=list)
 
 
@@ -280,6 +282,7 @@ def resolve(spec: str, config_dir: Path | None) -> Stack:
     if not isinstance(spec, str) or not spec.strip():
         raise StackError(f"stack must be a name, folder or git reference, not {spec!r}")
     chain: list[tuple[str, Path, dict]] = []
+    own_settings: set = set()
     commits: list[dict] = []
     base = Path(config_dir) if config_dir is not None else Path.cwd()
     repo: Path | None = None
@@ -296,6 +299,8 @@ def resolve(spec: str, config_dir: Path | None) -> Stack:
         if record:
             commits.append(record)
         chain.append((next_spec, directory, data))
+        if repo is None and next_spec not in builtin_names():
+            own_settings.update(data.get("settings") or {})
         parent = data.get("extends")
         if parent is not None and not isinstance(parent, str):
             raise StackError(f"stack {next_spec!r}: extends is one stack reference")
@@ -308,6 +313,7 @@ def resolve(spec: str, config_dir: Path | None) -> Stack:
         dirs=[directory for _, directory, _ in chain],
         commits=commits,
         external=bool(commits),
+        own_settings=own_settings,
     )
     for _, _, data in reversed(chain):
         remove = set(data.get("remove") or [])

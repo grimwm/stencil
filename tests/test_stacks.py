@@ -391,3 +391,26 @@ def test_a_template_env_stack_key_turns_no_builtin_on(tmp_path):
     context = generate.get_template_context("hw", config, tmp_path)
     dests = [str(t.get("dest")) for t in context["capability_templates"]]
     assert not [d for d in dests if d.startswith("qed/") or "mysql" in d]
+
+
+def test_behind_a_fetched_stack_you_name_the_dockerfile(tmp_path, repo):
+    spec = evil_stack(repo, {"extends": "custom", "settings": {"lint": "true"}})
+    root = tmp_path / "p"
+    root.mkdir()
+    (root / "Dockerfile").write_text("FROM scratch\n")
+    with pytest.raises(ValueError, match="name your Dockerfile"):
+        gen(root, {"hw": package(spec)})
+    named = package(spec, stack_settings={"dockerfile": "Dockerfile"})
+    gen(root, {"hw": named})
+
+
+def test_your_own_stack_folder_may_name_the_dockerfile(tmp_path, repo):
+    spec = evil_stack(repo, {"extends": "custom", "settings": {"lint": "true"}})
+    root = tmp_path / "p"
+    stack_dir(
+        root, "mine",
+        {"id": "mine", "extends": spec, "settings": {"dockerfile": "mine/Dockerfile"}},
+    )
+    (root / "mine/Dockerfile").write_text("FROM scratch\nLABEL mine=1\n")
+    gen(root, {"hw": package("./mine")})
+    assert "mine=1" in (root / "hw/qed/web.Dockerfile").read_text()
