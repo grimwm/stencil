@@ -1,16 +1,25 @@
 """Finds `ai_prompt` blocks in a built page. They have no fixed name, so a
-test finds one the way html-to-pdf.js does: hidden from screen readers and
-styled by the rule just before it."""
+test finds one by what it is: hidden from screen readers, with a rule of its
+own somewhere beside it."""
 
 TAG_BASE = 0xE0000
+
+
+def rule(soup, node) -> str:
+    """The style rule written for this block's class, or an empty string."""
+    for name in node.get("class") or []:
+        for style in soup.find_all("style"):
+            text = style.get_text()
+            if text.startswith(f".{name}{{"):
+                return text
+    return ""
 
 
 def blocks(soup):
     return [
         node
         for node in soup.select('[aria-hidden="true"]')
-        if getattr(node.find_previous_sibling(), "name", None) == "style"
-        and node.get_text().strip()
+        if node.get_text().strip() and rule(soup, node)
     ]
 
 

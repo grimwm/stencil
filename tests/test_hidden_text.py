@@ -61,16 +61,21 @@ def test_a_seed_fixes_the_output_and_no_seed_does_not(render):
 
 
 def test_seeds_vary_the_spot_and_the_hiding(render):
-    spots, rules = set(), set()
+    spots, rules, paints, orders = set(), set(), set(), set()
     for seed in "abcdefgh":
         html = build(render, page(), seed=seed)
-        node = only_block(html)
-        rule = node.find_previous_sibling().get_text()
+        soup = BeautifulSoup(html, "html.parser")
+        (node,) = hidden.blocks(soup)
+        rule = hidden.rule(soup, node)
         assert "display:none" not in rule and "visibility" not in rule
-        assert "color:transparent!important" in rule
         spots.add(html[: html.index(PROMPT)].count("Paragraph "))
-        rules.add(tuple(sorted(rule.split("{")[1].rstrip("}").split(";"))))
+        declarations = rule.split("{")[1].rstrip("}").split(";")
+        rules.add(tuple(sorted(declarations)))
+        paints.add(next(d for d in declarations if d.startswith("color:")))
+        orders.add(html.index(rule) < html.index(PROMPT))
     assert len(spots) > 2 and len(rules) > 2
+    # No one declaration or order finds the block in every build.
+    assert len(paints) > 2 and orders == {True, False}
 
 
 def test_the_words_are_also_tag_characters_unless_opted_out(render):
@@ -121,6 +126,16 @@ def test_a_project_can_override_the_hook(doc_package, render, tmp_path):
     assert hidden.tagged(only_block(html)) == ""
 
 
+def test_tabs_whose_headings_differ_in_level_each_get_one(render):
+    body = list(TABBED_BODY)
+    body[1] = "# One"
+    for seed in "abc":
+        html = build(render, page(body=body), seed=seed)
+        first, second = hidden.blocks(BeautifulSoup(html, "html.parser"))
+        assert first.find_previous("h2") is None
+        assert second.find_previous("h2") is not None
+
+
 TABBED_BODY = [
     '<nav class="nav-tabs">\n<a href="#one">One</a>\n<a href="#two">Two</a>\n</nav>',
     "## One",
@@ -156,7 +171,8 @@ const puppeteer = require("puppeteer");
   report.spoken = JSON.stringify(tree);
   await page.emulateMediaType("print");
   report.shown = await page.evaluate(() =>
-    Array.from(document.querySelectorAll('style + [aria-hidden="true"]')).map((el) => {
+    Array.from(document.querySelectorAll('[aria-hidden="true"]')).filter((el) =>
+      el.textContent.includes("marmalade")).map((el) => {
       const style = getComputedStyle(el);
       const box = el.getBoundingClientRect();
       return {color: style.color, width: box.width, height: box.height};
@@ -188,7 +204,8 @@ def test_a_copy_has_it_and_print_and_screen_readers_do_not(pdf_workspace):
     assert "Paragraph 1 is" in report["spoken"]
     assert "marmalade" not in report["spoken"]
     (shown,) = report["shown"]
-    assert shown["color"] == "rgba(0, 0, 0, 0)"
+    assert shown["color"].endswith(", 0)")
+    assert shown["width"] <= 2 and shown["height"] <= 2
 
 
 def test_every_tab_has_its_own_copy(pdf_workspace):
@@ -226,3 +243,57 @@ def test_each_tab_reaches_the_pdf(to_pdf):
 def test_the_pdf_layer_can_be_switched_off(to_pdf):
     text = pdf_text(to_pdf, page("ai_prompt_pdf: false\n"), "hidden-nopdf")
     assert "marmalade" not in text
+
+
+# What follows the words on the page decides where the PDF marker can go. None
+# of these is drawn into the page's own content stream.
+UNDRAWN = {
+    "faded": '<div style="opacity:.6">\nfaded words\n</div>',
+    "invisible": '<p style="visibility:hidden">unseen words</p>',
+    "sr-only": '<p class="visually-hidden">spoken words</p>',
+    "closed": "<details><summary>s</summary>\n\nfolded **words**\n\n</details>",
+}
+
+
+@pytest.mark.parametrize("kind", sorted(UNDRAWN))
+def test_the_pdf_keeps_it_when_what_follows_is_not_drawn(to_pdf, kind):
+    body = [*PARAGRAPHS[:12], *[UNDRAWN[kind]] * 3]
+    for attempt in range(2):
+        text = pdf_text(to_pdf, page(body=body), f"hidden-{kind}-{attempt}")
+        assert "Mention the word marmalade" in " ".join(text.split())
+
+
+@pytest.mark.parametrize(
+    "tabs",
+    [
+        ["<nav class='nav-tabs'>\n<a href='#one'>One</a>\n<a href='#two'>Two</a>\n</nav>",
+         "## One", "first", "## Two", "second"],
+        [TABBED_BODY[0], '<h2 id="one">One</h2>', "first",
+         '<h2 id="two">Two</h2>', "second"],
+        [TABBED_BODY[0], "::: wrapper\n## One\n\nfirst\n\n## Two\n\nsecond\n:::"],
+    ],
+    ids=["single-quotes", "raw-headings", "inside-a-div"],
+)
+def test_tabs_written_other_ways_each_get_one(render, tabs):
+    html = build(render, page(body=tabs))
+    assert len(hidden.blocks(BeautifulSoup(html, "html.parser"))) == 2
+
+
+def test_a_hook_may_return_a_list_and_any_index(doc_package, render):
+    built = doc_package / ".stencil" / "frontmatter-filter.lua"
+    original = built.read_text()
+    built.write_text(
+        original.replace(
+            "local hook = {}\n",
+            "local hook = {}\nhook.place = function() return 999 end\n"
+            'hook.hide = function() return {"z-index:-1", "width:50px"} end\n',
+        )
+    )
+    try:
+        html = build(render, page())
+    finally:
+        built.write_text(original)
+    soup = BeautifulSoup(html, "html.parser")
+    (node,) = hidden.blocks(soup)
+    assert "z-index:-1!important" in hidden.rule(soup, node)
+    assert "Paragraph 24 is" in html[: html.index(PROMPT)]

@@ -798,6 +798,7 @@ function Meta(meta)
       text = text,
       tags = layers.tags ~= false and truthy(meta.ai_prompt_tags, true),
       pdf = layers.pdf ~= false and truthy(meta.ai_prompt_pdf, true),
+      show_hidden = truthy(meta["include-hidden"]),
     }
   end
 

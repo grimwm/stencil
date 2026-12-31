@@ -43,33 +43,61 @@ local function word(rand)
 end
 
 -- None of these uses display:none or visibility:hidden, which would drop the
--- words from a copy of the page.
+-- words from a copy of the page. All of them are positioned out of the flow,
+-- take almost no room and paint in a clear colour, which is how
+-- html-to-pdf.js finds a block.
 local HIDING = {
-  { "width:1px", "height:1px", "margin:-1px", "padding:0", "overflow:hidden",
-    "clip:rect(0,0,0,0)", "border:0" },
-  { "width:1px", "height:1px", "overflow:hidden", "clip-path:inset(50%)" },
-  { "left:-10000px", "width:1px", "height:1px", "overflow:hidden" },
-  { "width:2px", "height:2px", "overflow:hidden", "opacity:0",
-    "pointer-events:none" },
-  { "max-width:1px", "max-height:1px", "overflow:hidden", "clip-path:circle(0)" },
+  { "margin:-1px", "overflow:hidden", "clip:rect(0,0,0,0)" },
+  { "overflow:hidden", "clip-path:inset(50%)" },
+  { "left:-10000px", "overflow:hidden" },
+  { "overflow:hidden", "opacity:0", "pointer-events:none" },
+  { "overflow:hidden", "clip-path:circle(0)" },
 }
 
---- The declarations of one rule. `color:transparent` is always among them:
---- html-to-pdf.js finds the block by it.
+--- A colour with no paint in it, written one of several ways.
+local function clear(rand)
+  local r, g, b = rand(256) - 1, rand(256) - 1, rand(256) - 1
+  local forms = {
+    "transparent",
+    string.format("rgba(%d,%d,%d,0)", r, g, b),
+    string.format("#%02x%02x%02x00", r, g, b),
+    string.format("hsla(%d,%d%%,%d%%,0)", r, g % 100, b % 100),
+  }
+  return forms[rand(#forms)]
+end
+
+--- The declarations of one rule. The width and height are equal when the
+--- words belong in the PDF and differ when they do not.
 local function hiding_rule(rand)
   local parts = {}
   if hook.hide then
-    parts[1] = hook.hide(rand)
+    local own = hook.hide(rand)
+    if type(own) == "table" then
+      own = table.concat(own, ";")
+    end
+    for declaration in tostring(own or ""):gmatch("[^;]+") do
+      parts[#parts + 1] = declaration
+    end
   else
     for _, declaration in ipairs(HIDING[rand(#HIDING)]) do
       parts[#parts + 1] = declaration
     end
-    parts[#parts + 1] = "position:absolute"
   end
-  parts[#parts + 1] = "color:transparent"
-  for i = #parts, 2, -1 do
-    local k = rand(i)
-    parts[i], parts[k] = parts[k], parts[i]
+  local short = rand(2)
+  local tall = planted.pdf and short or 3 - short
+  local needed = {
+    "position:absolute", "color:" .. clear(rand), "padding:0", "border:0",
+    "width:" .. short .. "px", "height:" .. tall .. "px",
+    "min-width:0", "min-height:0",
+  }
+  if not hook.hide then
+    for i = #needed, 1, -1 do
+      table.insert(parts, rand(#parts + 1), needed[i])
+    end
+  else
+    for _, declaration in ipairs(needed) do
+      parts[#parts + 1] = declaration
+    end
   end
   local out = {}
   for _, part in ipairs(parts) do
@@ -115,12 +143,13 @@ local function markup(text, rand)
   end
   local name = word(rand)
   local element = rand(2) == 1 and "div" or "p"
-  -- lang="zxx" is "no linguistic content"; it tells html-to-pdf.js to leave
-  -- these words out of the PDF.
-  local skip = planted.pdf and "" or ' lang="zxx"'
-  return "<style>." .. name .. "{" .. hiding_rule(rand) .. "}</style>\n<"
-    .. element .. ' class="' .. name .. '" aria-hidden="true"' .. skip .. ">"
+  local rule = "<style>." .. name .. "{" .. hiding_rule(rand) .. "}</style>"
+  local block = "<" .. element .. ' class="' .. name .. '" aria-hidden="true">'
     .. body .. "</" .. element .. ">"
+  if rand(2) == 1 then
+    return block .. "\n" .. rule
+  end
+  return rule .. "\n" .. block
 end
 
 local CONTAINERS = {
@@ -167,12 +196,15 @@ local function raw_depth(block)
 end
 
 local function weight(block)
-  if block.t == "Div" and block.classes:includes("hidden") then
+  if block.t == "Div" and block.classes:includes("hidden")
+    and not planted.show_hidden then
     return 0
   elseif block.t == "CodeBlock" then
     return block.text:len()
   elseif block.t == "RawBlock" then
-    return 0
+    local text = block.text:gsub("<style.-</style>", "")
+      :gsub("<script.-</script>", ""):gsub("<[^>]*>", "")
+    return text:len()
   end
   return pandoc.utils.stringify(block):len()
 end
@@ -182,19 +214,26 @@ end
 --- inside raw HTML that is still open.
 local function choose(blocks, open, first, last, rand)
   if hook.place then
-    local chosen = hook.place(blocks, first, last, rand)
+    local chosen = math.tointeger(hook.place(blocks, first, last, rand))
     if chosen then
-      return chosen
+      return math.max(first, math.min(last, chosen))
     end
   end
-  local total = 0
+  local weights, total = {}, 0
   for i = first, last do
-    total = total + weight(blocks[i])
+    weights[i] = weight(blocks[i])
+    total = total + weights[i]
+  end
+  if total == 0 then
+    for i = first, last do
+      weights[i] = 1
+    end
+    total = last - first + 1
   end
   local floor = math.max(total * 0.4, math.min(600, total))
   local seen, deep, middle = 0, {}, {}
   for i = first, last do
-    seen = seen + weight(blocks[i])
+    seen = seen + weights[i]
     if i > first and open[i] == 0 and seen >= floor then
       deep[#deep + 1] = i
       if seen <= total * 0.92 then
@@ -209,25 +248,46 @@ local function choose(blocks, open, first, last, rand)
   return pool[rand(#pool)]
 end
 
---- The {first, last} block ranges that become tab panes, mirroring the page
---- script: each linked heading up to the next heading of the same level.
-local function panes(blocks)
+--- The `#id` targets of every nav-tabs list in the body.
+local function tab_ids(blocks)
   local ids, inside = {}, false
   for _, block in ipairs(blocks) do
     local html = raw_html(block)
     inside = inside or html:find("nav%-tabs") ~= nil
     if inside then
-      for id in html:gmatch('href="#([^"]+)"') do
+      for id in html:gmatch("href%s*=%s*[\"']#([^\"']+)[\"']") do
         ids[#ids + 1] = id
       end
       inside = not html:find("</nav>")
     end
   end
-  local starts = {}
+  return ids
+end
+
+--- The level and id of a block that is a heading, in Markdown or raw HTML.
+local function heading(block)
+  if block.t == "Header" then
+    return block.level, block.identifier
+  elseif block.t == "RawBlock" then
+    local level, attributes = block.text:match("^%s*<[hH]([1-6])(%s[^>]*)>")
+    if level then
+      return tonumber(level),
+        attributes:match("%sid%s*=%s*[\"']([^\"']+)[\"']")
+    end
+  end
+end
+
+--- The {first, last} ranges in one list of blocks that become tab panes,
+--- mirroring the page script: each linked heading up to the next linked
+--- heading, or the next one of the first pane's level or higher.
+local function panes(blocks, ids)
+  local starts, linked = {}, {}
   for _, id in ipairs(ids) do
     for i, block in ipairs(blocks) do
-      if block.t == "Header" and block.identifier == id then
+      local _, found = heading(block)
+      if found == id then
         starts[#starts + 1] = i
+        linked[i] = true
         break
       end
     end
@@ -235,17 +295,63 @@ local function panes(blocks)
   if #starts == 0 then
     return {}
   end
-  local level = blocks[starts[1]].level
+  local level = heading(blocks[starts[1]])
   local ranges = {}
   for _, first in ipairs(starts) do
     local last = first
-    while blocks[last + 1]
-      and not (blocks[last + 1].t == "Header" and blocks[last + 1].level <= level) do
+    while blocks[last + 1] and not linked[last + 1] do
+      local next_level = heading(blocks[last + 1])
+      if next_level and next_level <= level then
+        break
+      end
       last = last + 1
     end
     ranges[#ranges + 1] = { first, last }
   end
   return ranges
+end
+
+--- Puts one copy of the words into each range of `blocks`.
+local function plant(blocks, ranges, rand)
+  local open, depth = {}, 0
+  for i, block in ipairs(blocks) do
+    depth = math.max(0, depth + raw_depth(block))
+    open[i] = depth
+  end
+  local spots = {}
+  for _, range in ipairs(ranges) do
+    spots[#spots + 1] = #blocks == 0 and 0
+      or choose(blocks, open, range[1], range[2], rand)
+  end
+  table.sort(spots, function(a, b)
+    return a > b
+  end)
+  for _, spot in ipairs(spots) do
+    blocks:insert(spot + 1, pandoc.RawBlock("html", markup(planted.text, rand)))
+  end
+end
+
+--- Fills the tab panes found in `blocks` or in the Divs inside it, and says
+--- how many.
+local function plant_panes(blocks, ids, rand)
+  local ranges = panes(blocks, ids)
+  if #ranges > 0 then
+    plant(blocks, ranges, rand)
+    return #ranges
+  end
+  local count = 0
+  for i, block in ipairs(blocks) do
+    if block.t == "Div" then
+      local content = block.content
+      local found = plant_panes(content, ids, rand)
+      if found > 0 then
+        block.content = content
+        blocks[i] = block
+        count = count + found
+      end
+    end
+  end
+  return count
 end
 
 function Pandoc(doc)
@@ -259,26 +365,14 @@ function Pandoc(doc)
   local rand = stream(key)
 
   local blocks = doc.blocks
-  local open, depth = {}, 0
-  for i, block in ipairs(blocks) do
-    depth = math.max(0, depth + raw_depth(block))
-    open[i] = depth
-  end
-
-  local ranges = panes(blocks)
-  if #ranges == 0 then
-    ranges = { { 1, #blocks } }
-  end
-  local spots = {}
-  for _, range in ipairs(ranges) do
-    spots[#spots + 1] = #blocks == 0 and 0
-      or choose(blocks, open, range[1], range[2], rand)
-  end
-  table.sort(spots, function(a, b)
-    return a > b
-  end)
-  for _, spot in ipairs(spots) do
-    blocks:insert(spot + 1, pandoc.RawBlock("html", markup(planted.text, rand)))
+  local ids = tab_ids(blocks)
+  local filled = #ids > 0 and plant_panes(blocks, ids, rand) or 0
+  if filled == 0 then
+    plant(blocks, { { 1, #blocks } }, rand)
+  elseif filled < #ids then
+    -- stderr, not a pandoc warning, which would fail the build.
+    io.stderr:write("note: " .. (#ids - filled)
+      .. " tab(s) have no heading to carry `ai_prompt`\n")
   end
   doc.blocks = blocks
   return doc

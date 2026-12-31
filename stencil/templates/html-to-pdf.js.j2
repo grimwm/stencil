@@ -1185,21 +1185,56 @@ const SPOT_RGB = [254, 253, 252];
 
 // Takes each hidden block out of the page before anything reads its text, and
 // leaves a one-glyph marker where it stood in the reading order. A block is
-// known by what it does -- hidden from screen readers, painted transparent,
-// styled by the rule just before it -- because it has no fixed name.
+// known by what it does -- hidden from screen readers, positioned out of the
+// flow, a pixel or two in size, painted clear -- because it has no fixed name
+// or place.
 async function takeHiddenText(page) {
   await page.emulateMediaType("print");
   const found = await page.evaluate((rgb) => {
     const blocks = Array.from(
       document.querySelectorAll('[aria-hidden="true"]')
-    ).filter(
-      (el) =>
-        el.previousElementSibling &&
-        el.previousElementSibling.tagName === "STYLE" &&
-        getComputedStyle(el).color === "rgba(0, 0, 0, 0)" &&
+    ).filter((el) => {
+      const style = getComputedStyle(el);
+      return (
+        style.position === "absolute" &&
+        /^rgba\(.*, 0\)$/.test(style.color) &&
+        parseFloat(style.width) <= 2 &&
+        parseFloat(style.height) <= 2 &&
         el.textContent.trim()
-    );
+      );
+    });
     const texts = [];
+    // Only text Chromium draws into the page's own content stream can hold a
+    // marker: nothing invisible, collapsed, clipped or composited apart.
+    const drawn = (host) => {
+      if (
+        !host.checkVisibility({
+          opacityProperty: true,
+          visibilityProperty: true,
+          contentVisibilityAuto: true,
+        })
+      ) {
+        return false;
+      }
+      for (let el = host; el && el !== document.body; el = el.parentElement) {
+        const s = getComputedStyle(el);
+        const tiny =
+          s.overflow !== "visible" &&
+          s.display !== "inline" &&
+          (el.clientWidth <= 2 || el.clientHeight <= 2);
+        if (
+          tiny ||
+          Number(s.opacity) < 1 ||
+          s.filter !== "none" ||
+          s.mixBlendMode !== "normal" ||
+          s.clipPath !== "none" ||
+          s.clip !== "auto"
+        ) {
+          return false;
+        }
+      }
+      return true;
+    };
     const usable = (node) => {
       const host = node.parentElement;
       return (
@@ -1209,7 +1244,8 @@ async function takeHiddenText(page) {
         !host.closest(
           "style, script, svg, math, a, table, pre, [aria-hidden='true']"
         ) &&
-        host.getClientRects().length > 0
+        host.getClientRects().length > 0 &&
+        drawn(host)
       );
     };
     for (const block of blocks) {
@@ -1222,7 +1258,8 @@ async function takeHiddenText(page) {
         }
       };
       walk(block);
-      if (block.getAttribute("lang") === "zxx") {
+      const size = getComputedStyle(block);
+      if (size.width !== size.height) {
         block.remove();
         continue;
       }
@@ -1307,6 +1344,33 @@ async function writeHiddenText(pdf, hidden) {
         )
     );
   let written = 0;
+  const textOps = (item, size) => {
+    const ops = [];
+    item.text.split("\n").forEach((text, i) => {
+      if (i > 0) ops.push(`0 ${-1.2 * size} Td`);
+      ops.push(showText(font, text));
+    });
+    const codes = Array.from(item.tags)
+      .map((ch) => ch.codePointAt(0) - 0xe0000)
+      .filter((code) => code >= 0x20 && code <= 0x7e);
+    if (codes.length) {
+      ops.push(`0 ${-1.2 * size} Td`, `/${tagName} ${size} Tf`);
+      ops.push(`<${codes.map((c) => c.toString(16)).join("")}> Tj`);
+      ops.push(`/${textName} ${size} Tf`);
+    }
+    return ops;
+  };
+  const addFonts = (page) => {
+    const resources = context.lookup(page.node.get(PDFName.of("Resources")));
+    let fonts = resources.get(PDFName.of("Font"));
+    if (!fonts) {
+      fonts = context.obj({});
+      resources.set(PDFName.of("Font"), fonts);
+    }
+    fonts = context.lookup(fonts);
+    fonts.set(PDFName.of(textName), font.ref);
+    fonts.set(PDFName.of(tagName), tags);
+  };
 
   for (const page of pdf.getPages()) {
     const contents = page.node.Contents();
@@ -1360,17 +1424,7 @@ async function writeHiddenText(pdf, hidden) {
           "3 Tr",
           ...position,
         ];
-        item.text.split("\n").forEach((text, i) => {
-          if (i > 0) ops.push(`0 ${-1.2 * size} Td`);
-          ops.push(showText(font, text));
-        });
-        const codes = Array.from(item.tags)
-          .map((ch) => ch.codePointAt(0) - 0xe0000)
-          .filter((code) => code >= 0x20 && code <= 0x7e);
-        if (codes.length) {
-          ops.push(`0 ${-1.2 * size} Td`, `/${tagName} ${size} Tf`);
-          ops.push(`<${codes.map((c) => c.toString(16)).join("")}> Tj`);
-        }
+        ops.push(...textOps(item, size));
         ops.push("ET", "Q", "EMC");
         // An artifact inside tagged content is not allowed, so inside a
         // marked sequence the words wait for it to close.
@@ -1389,20 +1443,39 @@ async function writeHiddenText(pdf, hidden) {
     if (!changed) continue;
     out.push(...waiting);
 
-    let resources = page.node.get(PDFName.of("Resources"));
-    resources = context.lookup(resources);
-    let fonts = context.lookup(resources.get(PDFName.of("Font")));
-    fonts.set(PDFName.of(textName), font.ref);
-    fonts.set(PDFName.of(tagName), tags);
+    addFonts(page);
     page.node.set(
       PDFName.of("Contents"),
       context.register(context.stream(Buffer.from(out.join("\n"), "latin1")))
     );
   }
-  if (written !== hidden.length) {
-    throw new Error(
-      `${hidden.length - written} hidden block(s) could not be placed in the PDF`
+  if (written < hidden.length) {
+    console.error(
+      `note: ${hidden.length - written} hidden block(s) went to the end of ` +
+        "the last page instead of their place in the text"
     );
+    const pages = pdf.getPages();
+    const page = pages[pages.length - 1];
+    for (const item of hidden.slice(written)) {
+      const ops = [
+        "/Artifact BMC",
+        "q",
+        "BT",
+        `/${textName} 1 Tf`,
+        "3 Tr",
+        "36 28 Td",
+        ...textOps(item, 1),
+        "ET",
+        "Q",
+        "EMC",
+      ];
+      addFonts(page);
+      const stream = context.register(context.stream(ops.join("\n") + "\n"));
+      const contents = page.node.Contents();
+      const resolved = contents ? context.lookup(contents) : null;
+      if (resolved instanceof PDFArray) resolved.push(stream);
+      else page.node.set(PDFName.of("Contents"), context.obj([contents, stream]));
+    }
   }
   return written;
 }

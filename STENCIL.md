@@ -867,14 +867,14 @@ Keep the value private, outside the repository and outside anything students rec
 
 Copy `_hidden-text-hook.lua.j2` into one of your `templates_dir` directories, assign any of the following, and run `stencil gen`. Keep that directory private if the choices should stay private.
 
-| Assign        | Signature                       | Effect                                                                  |
-| ------------- | ------------------------------- | ----------------------------------------------------------------------- |
-| `hook.layers` | `{ tags = false, pdf = false }` | Turns a layer off for every document.                                   |
-| `hook.place`  | `(blocks, first, last, rand)`   | Returns the index to insert after, between `first` and `last`, or nil.  |
-| `hook.hide`   | `(rand)`                        | Returns CSS declarations to use in place of the built-in hiding styles. |
-| `hook.render` | `(body, rand)`                  | Returns the whole HTML for one copy, replacing the built-in markup.     |
+| Assign        | Signature                       | Effect                                                                          |
+| ------------- | ------------------------------- | ------------------------------------------------------------------------------- |
+| `hook.layers` | `{ tags = false, pdf = false }` | Turns a layer off for every document.                                           |
+| `hook.place`  | `(blocks, first, last, rand)`   | Returns the index to insert after, between `first` and `last`, or nil.          |
+| `hook.hide`   | `(rand)`                        | Returns CSS declarations, as a string or a list, in place of the built-in ones. |
+| `hook.render` | `(body, rand)`                  | Returns the whole HTML for one copy, replacing the built-in markup.             |
 
-`rand(n)` returns a number from 1 to `n` and follows the seed. `blocks` is pandoc's list of top-level blocks. `body` is already escaped. With `hook.render`, the PDF layer is yours to handle as well: stencil only carries its own markup into the PDF. Do not use `display:none` or `visibility:hidden`, which drop the text from a copy.
+Stencil still adds the declarations that keep the block out of sight, after yours. `rand(n)` returns a number from 1 to `n` and follows the seed. `blocks` is pandoc's list of top-level blocks. `body` is already escaped. With `hook.render`, the PDF layer is yours to handle as well: stencil only carries its own markup into the PDF. Do not use `display:none` or `visibility:hidden`, which drop the text from a copy.
 
 ## Accessibility
 
