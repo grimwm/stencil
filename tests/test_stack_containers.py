@@ -100,7 +100,11 @@ def test_stack_builds_serves_and_lints(tmp_path, monkeypatch, name):
         )
 
     try:
-        up = call("up", "-d", "--build", front)
+        # Built first: podman-compose's `up --build <service>` builds only the
+        # named service, then waits forever on the dependency it did not build.
+        built = call("build")
+        assert built.returncode == 0, built.stdout + built.stderr
+        up = call("up", "-d", front)
         assert up.returncode == 0, up.stdout + up.stderr
         assert "hello from the stack" in fetch(f"http://127.0.0.1:{port}/p1/")
         for service in bundle["services"]:

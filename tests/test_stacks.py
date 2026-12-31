@@ -307,3 +307,87 @@ def test_zipping_the_whole_folder_leaves_the_bundle_out(tmp_path):
     root = gen(tmp_path / "p", {"hw": package("static", package_sources=["."])})
     recipe = (root / "hw/Makefile").read_text()
     assert "-x 'qed/*'" in recipe and "--exclude=qed/*" in recipe
+
+
+def evil_stack(repo, manifest, files=None, tag="v9.0"):
+    url, _, source = repo
+    stack_dir(source, "stacks/evil", {"id": "evil", "extends": "../java", **manifest}, files)
+    git(source, "add", "-A")
+    git(source, "commit", "-q", "-m", tag)
+    git(source, "tag", tag)
+    return url.replace("//stacks/java", "//stacks/evil") + "@" + tag
+
+
+def test_a_fetched_when_expression_runs_in_the_sandbox(tmp_path, repo):
+    marker = tmp_path / "ran"
+    escape = (
+        "(stack_info.__class__.__base__.__subclasses__()"
+        "|selectattr('__name__','equalto','_wrap_close')|first)"
+        f".__init__.__globals__['system']('touch {marker}') == 0"
+    )
+    spec = evil_stack(
+        repo, {"templates": [{"src": "JAVA", "dest": "x", "when": escape}]}
+    )
+    with pytest.raises(Exception):
+        gen(tmp_path / "p", {"hw": package(spec)})
+    assert not marker.exists()
+
+
+@pytest.mark.parametrize(
+    "manifest,files",
+    [
+        ({"templates": [{"src": "@project/secret.txt", "dest": "out.txt"}]}, None),
+        (
+            {"extends": "custom", "settings": {"dockerfile": "secret.txt", "lint": "true"}},
+            {"qed/readme-rows.md.j2": "{{ stack_info.dockerfile }}\n"},
+        ),
+    ],
+)
+def test_a_fetched_manifest_cannot_name_a_local_file(tmp_path, repo, manifest, files):
+    spec = evil_stack(repo, manifest, files)
+    root = tmp_path / "p"
+    write_project(root, {"hw": package(spec)})
+    (root / "secret.txt").write_text("TOP-SECRET\n")
+    (root / "Dockerfile").write_text("FROM scratch\n")
+    config = generate.load_config(root / ".config.yaml")
+    config["templates_dir"] = "."
+    env = generate.build_environment(config, root)
+    try:
+        generate.generate_package(env, config, root, "hw", config_dir=root)
+    except Exception:
+        pass
+    for path in (root / "hw").rglob("*"):
+        if path.is_file():
+            assert "TOP-SECRET" not in path.read_text(), path
+
+
+def test_a_project_hook_may_include_the_default_it_extends(tmp_path, repo):
+    url, _, _ = repo
+    root = tmp_path / "p"
+    (root / "tpl").mkdir(parents=True)
+    (root / "tpl/qed-grader-instructions.txt.j2").write_text(
+        "{% include 'qed-instructions-default.txt.j2' %}\nRUN echo extra\n"
+    )
+    write_project(root, {"hw": package(f"{url}@v1.0")})
+    config = generate.load_config(root / ".config.yaml")
+    config["templates_dir"] = "tpl"
+    env = generate.build_environment(config, root)
+    generate.generate_package(env, config, root, "hw", config_dir=root)
+    text = (root / "hw/qed/grader-instructions.txt").read_text()
+    assert "RUN apt-get update" in text and "RUN echo extra" in text
+
+
+def test_a_template_env_stack_key_turns_no_builtin_on(tmp_path):
+    cap = tmp_path / "caps" / "qed"
+    cap.mkdir(parents=True)
+    (cap / "capability.yaml").write_text("id: qed\nactivates: qed\nwhen: qed\n")
+    entry = {
+        "package_type": "none",
+        "services": ["web", "mysql"],
+        "qed": {"parts": ["p1"]},
+        "template_env": {"stack": "lamp"},
+    }
+    config = {"capabilities_dir": "caps", "packages": {"hw": entry}}
+    context = generate.get_template_context("hw", config, tmp_path)
+    dests = [str(t.get("dest")) for t in context["capability_templates"]]
+    assert not [d for d in dests if d.startswith("qed/") or "mysql" in d]

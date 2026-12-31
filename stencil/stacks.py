@@ -242,6 +242,13 @@ def _manifest(directory: Path, source: str) -> dict:
                 and isinstance(entry.get("dest"), str)
             ):
                 raise StackError(f"{path}: every {key} entry needs a src and a dest")
+            extra = sorted(str(k) for k in set(entry) - {"src", "dest", "when"})
+            if extra:
+                raise StackError(f"{path}: {key} entries take src, dest and when")
+            if entry["src"].startswith("@"):
+                raise StackError(f"{path}: {key} src may not start with @")
+            if not isinstance(entry.get("when", ""), str):
+                raise StackError(f"{path}: {key} when is text")
     if "base_url" in qed and not isinstance(qed["base_url"], str):
         raise StackError(f"{path}: qed.base_url is text")
     remove = data.get("remove")

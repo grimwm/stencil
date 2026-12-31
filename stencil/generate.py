@@ -1292,6 +1292,14 @@ def apply_capabilities(
             "qed: the bundle needs a stack: (a database-only package may name any)"
         )
 
+    if stack is None:
+        builtins = SCRIPT_DIR / "templates" / "capabilities"
+        loaded = [
+            cap
+            for cap in loaded
+            if cap.id == "documents" or not cap.directory.is_relative_to(builtins)
+        ]
+
     matched = matching(loaded, context)
     definitions: list[dict] = []
     includes: list[str] = []
@@ -1652,12 +1660,20 @@ class _StackLoader(BaseLoader):
         )
         self.project = project
         self.hooks: set[str] = set()
+        # Includes a project hook made. A manifest or a stack template cannot
+        # add to this, so writing the prefix themselves gets them nothing.
+        self.authorised: set[str] = set()
 
     def get_source(self, environment, template):
         if template.startswith(_PROJECT):
-            found = self.project.get_source(
-                environment, template.removeprefix(_PROJECT)
-            )
+            if template not in self.authorised:
+                raise TemplateNotFound(template)
+            name = template.removeprefix(_PROJECT)
+            try:
+                found = self.project.get_source(environment, name)
+            except TemplateNotFound:
+                # A hook including the default it extends.
+                return self.own.get_source(environment, name)
             self.hooks.add(template)
             return found
         try:
@@ -1673,7 +1689,9 @@ class _StackLoader(BaseLoader):
 class _StackEnvironment(ImmutableSandboxedEnvironment):
     def join_path(self, template: str, parent: str) -> str:
         if parent in self.loader.hooks:
-            return _PROJECT + template.removeprefix(_PROJECT)
+            name = _PROJECT + template.removeprefix(_PROJECT)
+            self.loader.authorised.add(name)
+            return name
         if template.startswith(_PROJECT):
             raise TemplateNotFound(template)
         return template
