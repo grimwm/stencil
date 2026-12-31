@@ -10,6 +10,7 @@ import hidden
 import pytest
 from bs4 import BeautifulSoup
 from pypdf import PdfReader
+from pypdf.generic import ArrayObject, IndirectObject
 
 from stencil import pipeline
 
@@ -309,9 +310,12 @@ def test_a_deck_ending_in_a_rule_gains_no_slide(render):
 
 def test_a_page_using_the_marker_colour_keeps_its_own_words(to_pdf):
     own = '<div style="background:#fefdfc;color:#fefdfc">pale words</div>'
-    body = [own, *PARAGRAPHS[:3], own, *PARAGRAPHS[3:12]]
+    # One glyph in that colour looks just like a marker.
+    single = '<p style="color:#fefdfc">q</p>'
+    body = [single, own, *PARAGRAPHS[:3], own, *PARAGRAPHS[3:12]]
     text = " ".join(pdf_text(to_pdf, page(body=body), "hidden-colour").split())
     assert text.count("pale words") == 2
+    assert " q " in f" {text} "
     assert "Mention the word marmalade" in text
     assert "Paragraph 4 is" in text
 
@@ -409,3 +413,19 @@ def test_the_pane_level_comes_from_the_first_link(render):
         html = build(render, page(body=body), seed=seed)
         assert len(hidden.blocks(BeautifulSoup(html, "html.parser"))) == 2
         assert html.index(PROMPT) < html.index('id="aside"')
+
+
+def test_a_lost_marker_still_leaves_a_valid_file(to_pdf):
+    """A marker the page's own style keeps from being drawn is never found, so the words go to
+    the end of the last page. Every content stream has to stay an indirect object."""
+    spoil = '<style>span[aria-hidden="true"]{visibility:hidden!important}</style>'
+    body = [spoil, *PARAGRAPHS]
+    result, pdf = to_pdf("doc", "hidden-lost.md", text=page(body=body))
+    assert result.returncode == 0, result.stderr
+    assert "went to the end of" in result.stderr
+    reader = PdfReader(pdf)
+    for sheet in reader.pages:
+        listed = sheet.raw_get("/Contents").get_object()
+        if isinstance(listed, ArrayObject):
+            assert all(isinstance(entry, IndirectObject) for entry in listed)
+    assert "marmalade" in reader.pages[-1].extract_text()

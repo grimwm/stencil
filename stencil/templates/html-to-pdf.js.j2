@@ -1179,8 +1179,8 @@ function showText(font, line) {
 }
 
 // The colour of the marker glyph that holds a hidden block's place on the
-// page. It only has to be a colour no page sets for itself; the glyph is
-// taken out of the file again.
+// page, taken out of the file again. A page that sets this colour for its own
+// text gets the next one down that it does not use.
 const SPOT_RGB = [254, 253, 252];
 
 // Takes each hidden block out of the page before anything reads its text, and
@@ -1190,7 +1190,14 @@ const SPOT_RGB = [254, 253, 252];
 // one class right beside it. An author's own hidden element lacks the last.
 async function takeHiddenText(page) {
   await page.emulateMediaType("print");
-  const found = await page.evaluate((rgb) => {
+  const found = await page.evaluate((preferred) => {
+    const used = new Set();
+    for (const el of document.querySelectorAll("*")) {
+      const style = getComputedStyle(el);
+      used.add(style.color).add(style.fill);
+    }
+    const rgb = preferred.slice();
+    while (used.has(`rgb(${rgb.join(", ")})`)) rgb[2] -= 1;
     const blocks = Array.from(
       document.querySelectorAll('[aria-hidden="true"]')
     ).filter((el) => {
@@ -1302,7 +1309,7 @@ async function takeHiddenText(page) {
       }
       block.remove();
     }
-    return texts;
+    return { texts, spot: rgb };
   }, SPOT_RGB);
   await page.emulateMediaType(null);
   return found;
@@ -1333,7 +1340,7 @@ function tagFont(context) {
 // Chromium drops text it does not paint, which is why they are added here.
 // Rendering mode 3 is the PDF operator for "do not paint this text", and
 // /Artifact keeps it out of the structure tree a screen reader walks.
-async function writeHiddenText(pdf, hidden) {
+async function writeHiddenText(pdf, { texts: hidden, spot }) {
   if (!hidden.length) return 0;
   const context = pdf.context;
   const font = await pdf.embedFont(StandardFonts.Helvetica);
@@ -1347,7 +1354,7 @@ async function writeHiddenText(pdf, hidden) {
   // colour is still the fill.
   const fill = /([\d.]+) ([\d.]+) ([\d.]+) (?:rg|scn|sc)\b/g;
   const isSpot = (match) =>
-    SPOT_RGB.every((v, i) => Math.abs(Number(match[i + 1]) - v / 255) < 0.001);
+    spot.every((v, i) => Math.abs(Number(match[i + 1]) - v / 255) < 0.001);
   const isMarker = (block) =>
     (block.match(/\b(?:Tj|TJ)\b/g) || []).length === 1 &&
     /<[0-9A-Fa-f]{2,4}> Tj/.test(block);
@@ -1507,16 +1514,18 @@ async function markPageArtifacts(pdf) {
     // Contents is one stream or an array of them; both are legal and Chromium
     // emits one. Resolved through the context because either can be a
     // reference.
-    const resolved = context.lookup(contents);
-    const streams =
-      resolved instanceof PDFArray
-        ? resolved.asArray().map((ref) => context.lookup(ref))
-        : [resolved];
+    // The references are kept as well: a stream may not sit in an array or a
+    // page dictionary directly, so an unchanged one goes back by reference.
+    const entry = page.node.get(PDFName.of("Contents"));
+    const listed = context.lookup(entry);
+    const refs = listed instanceof PDFArray ? listed.asArray() : [entry];
 
     const rewritten = [];
-    for (const stream of streams) {
+    let changed = false;
+    for (const ref of refs) {
+      const stream = context.lookup(ref);
       if (!(stream instanceof PDFRawStream)) {
-        rewritten.push(stream);
+        rewritten.push(ref);
         continue;
       }
       // decodePDFRawStream, not getContentsString. The latter exists and
@@ -1529,7 +1538,7 @@ async function markPageArtifacts(pdf) {
       );
       const after = markArtifacts(before, tagged);
       if (after === before) {
-        rewritten.push(stream);
+        rewritten.push(ref);
         continue;
       }
       // A fresh uncompressed stream rather than an edit in place: a
@@ -1537,9 +1546,10 @@ async function markPageArtifacts(pdf) {
       // without those would leave a stream that no reader can parse.
       rewritten.push(context.register(context.stream(after)));
       wrapped += 1;
+      changed = true;
     }
 
-    if (wrapped) {
+    if (changed) {
       page.node.set(
         PDFName.of("Contents"),
         rewritten.length === 1
