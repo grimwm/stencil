@@ -286,11 +286,28 @@ local function heading(block)
   end
 end
 
+--- The level of the heading with this id, here or inside a Div.
+local function level_of(blocks, id)
+  for _, block in ipairs(blocks) do
+    local level, found = heading(block)
+    if found == id then
+      return level
+    end
+    if block.t == "Div" then
+      level = level_of(block.content, id)
+      if level then
+        return level
+      end
+    end
+  end
+end
+
 --- The {first, last} ranges in one list of blocks that become tab panes,
 --- mirroring the page script: each linked heading up to the next linked
---- heading, or the next one of the first pane's level or higher. `wanted` is
+--- heading, or the next one of `level` or higher, which the script takes from
+--- the first link in the nav. `wanted` is
 --- the ids still without a pane, and loses those found here.
-local function panes(blocks, wanted)
+local function panes(blocks, wanted, level)
   local starts, linked = {}, {}
   for i, block in ipairs(blocks) do
     local _, found = heading(block)
@@ -303,7 +320,7 @@ local function panes(blocks, wanted)
   if #starts == 0 then
     return {}
   end
-  local level = heading(blocks[starts[1]])
+  level = level or heading(blocks[starts[1]])
   local ranges = {}
   for _, first in ipairs(starts) do
     local last = first
@@ -341,14 +358,14 @@ end
 
 --- Fills the tab panes found in `blocks` and in the Divs inside it, and says
 --- how many. A hidden Div the build is about to drop is not looked into.
-local function plant_panes(blocks, wanted, rand)
-  local ranges = panes(blocks, wanted)
+local function plant_panes(blocks, wanted, level, rand)
+  local ranges = panes(blocks, wanted, level)
   local count = #ranges
   for i, block in ipairs(blocks) do
     if block.t == "Div"
       and (planted.show_hidden or not block.classes:includes("hidden")) then
       local content = block.content
-      local found = plant_panes(content, wanted, rand)
+      local found = plant_panes(content, wanted, level, rand)
       if found > 0 then
         block.content = content
         blocks[i] = block
@@ -375,13 +392,15 @@ function Pandoc(doc)
 
   local blocks = doc.blocks
   local wanted, tabs = {}, 0
-  for _, id in ipairs(tab_ids(blocks)) do
+  local ids = tab_ids(blocks)
+  for _, id in ipairs(ids) do
     if not wanted[id] then
       wanted[id] = true
       tabs = tabs + 1
     end
   end
-  local filled = tabs > 0 and plant_panes(blocks, wanted, rand) or 0
+  local filled = tabs > 0
+    and plant_panes(blocks, wanted, level_of(blocks, ids[1]), rand) or 0
   if filled == 0 then
     plant(blocks, { { 1, #blocks } }, rand)
   elseif filled < tabs then

@@ -399,3 +399,13 @@ def test_an_older_filter_override_still_reaches_the_pdf(to_pdf):
     assert result.returncode == 0, result.stderr
     text = "\n".join(p.extract_text() or "" for p in PdfReader(pdf).pages)
     assert "older words" in text
+
+
+def test_the_pane_level_comes_from_the_first_link(render):
+    """As in the page script: with `#two` listed first, an H2 ends pane one."""
+    nav = '<nav class="nav-tabs">\n<a href="#two">Two</a>\n<a href="#one">One</a>\n</nav>'
+    body = [nav, "# One", "first", "## Aside", *PARAGRAPHS[:8], "## Two", "second"]
+    for seed in "abc":
+        html = build(render, page(body=body), seed=seed)
+        assert len(hidden.blocks(BeautifulSoup(html, "html.parser"))) == 2
+        assert html.index(PROMPT) < html.index('id="aside"')
