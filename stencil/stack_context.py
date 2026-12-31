@@ -6,9 +6,19 @@ import json
 import re
 from pathlib import Path
 
+import yaml
+
 from stencil import stacks
 
 _PART = re.compile(r"[A-Za-z0-9_-]+")
+
+
+def _reads_as_text(word: str) -> bool:
+    """Whether YAML reads ``word``, written bare, as that same string."""
+    try:
+        return yaml.safe_load(word) == word
+    except yaml.YAMLError:
+        return False
 
 
 def stack_info(stack: stacks.Stack, package: dict, config_dir: Path | None) -> dict:
@@ -84,6 +94,11 @@ class QedInfo:
         for part in self.parts:
             if not isinstance(part, str) or not _PART.fullmatch(part):
                 raise ValueError(f"qed: part name {part!r} is not letters, digits, - or _")
+            if not _reads_as_text(part):
+                raise ValueError(
+                    f"qed: part name {part!r} means something else in compose.yml; "
+                    "name it like p1"
+                )
 
         self.engine = block.get("grader") or grading.get("engine") or "shell"
         if self.engine not in ("shell", "playwright", "sql"):

@@ -16,7 +16,8 @@
 | `qed: database dump ... does not exist`        | Each `sql_import` `file` is relative to the package folder.              |
 | `needs exactly one P1.* file`                  | Your `tests` folder needs one file per part, no more.                    |
 
-A config mistake stops the whole command and writes nothing. Fix it and run again.
+A config mistake stops the whole command and writes nothing. A missing `sql_import` dump is
+the exception: it is found while the files are being written. Fix it and run again.
 
 ## Running
 

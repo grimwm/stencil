@@ -414,3 +414,9 @@ def test_your_own_stack_folder_may_name_the_dockerfile(tmp_path, repo):
     (root / "mine/Dockerfile").write_text("FROM scratch\nLABEL mine=1\n")
     gen(root, {"hw": package("./mine")})
     assert "mine=1" in (root / "hw/qed/web.Dockerfile").read_text()
+
+
+@pytest.mark.parametrize("part", ["yes", "1", "-", "null"])
+def test_a_part_name_yaml_would_misread_is_refused(tmp_path, part):
+    with pytest.raises(ValueError, match="part name"):
+        gen(tmp_path / "p", {"hw": package("static", qed={"parts": [part]})})

@@ -14,6 +14,7 @@ import sys
 import time
 import urllib.request
 import uuid
+import warnings
 from pathlib import Path
 
 import pytest
@@ -112,5 +113,7 @@ def test_stack_builds_serves_and_lints(tmp_path, monkeypatch, name):
                 lint = call("run", "--rm", "--build", service)
                 assert lint.returncode == 0, service + lint.stdout + lint.stderr
     finally:
-        call("down", "-v")
+        down = call("down", "-v")
+        if down.returncode:
+            warnings.warn(f"compose down failed for {run[-3]}: {down.stderr}")
 

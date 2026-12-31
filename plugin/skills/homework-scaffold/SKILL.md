@@ -31,7 +31,7 @@ in the stencil repository.
 ## 3. Write the handout and the suites
 
 - `README.md`: what each part must do, with the exact strings the tests look for.
-- One suite per part (`P1.sh` or `P1.spec.ts`). Each grades its own part only.
+- One suite per part (`P1.sh`, or `P1.spec.ts` with `qed.grader: playwright`). Each grades its own part only.
 - A reference solution, run against the suites. A suite that has never passed
   against a solution, and failed against the starter, is not finished.
 

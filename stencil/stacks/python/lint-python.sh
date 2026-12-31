@@ -7,7 +7,8 @@ if ! find . -name '*.py' -type f | grep -q .; then
   exit 0
 fi
 # --isolated: a configuration file in the submission cannot switch rules off.
-ruff check --isolated --no-cache --select E,F,W,B .
+# --no-respect-gitignore: nor can a .gitignore or .ignore hide files from it.
+ruff check --isolated --no-cache --no-respect-gitignore --select E,F,W,B .
 rc=$?
 case "$rc" in
   0 | 1) exit "$rc" ;;

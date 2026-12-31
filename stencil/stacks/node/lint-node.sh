@@ -7,7 +7,9 @@ if ! find . -name node_modules -prune -o -type f \( -name '*.js' -o -name '*.mjs
   exit 0
 fi
 # --config lives outside the submission, so a student's own config is ignored.
-/lint/node_modules/.bin/eslint --config /lint/eslint.config.mjs .
+# Likewise the suppressions file, which ESLint would otherwise read from here.
+/lint/node_modules/.bin/eslint --config /lint/eslint.config.mjs \
+  --suppressions-location /lint/suppressions.json .
 rc=$?
 case "$rc" in
   0 | 1) exit "$rc" ;;
