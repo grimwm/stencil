@@ -849,6 +849,33 @@ stencil's own suite fails if it changes. Since an undefined name is now an error
 the empty string, a composition that has fallen out of step fails your `stencil gen` instead
 of quietly emitting a Makefile with a recipe missing.
 
+## Hidden text (`ai_prompt`)
+
+A document's `ai_prompt` front matter is hidden in the built page; [AUTHORING.md](AUTHORING.md#ai_prompt) says what the author sees. These settings belong to whoever runs the build.
+
+### Reproducible builds
+
+Each build chooses the place and the styling at random. To get the same output again, set `STENCIL_PROMPT_SEED` in the environment of the build:
+
+```bash
+STENCIL_PROMPT_SEED="$(cat ~/.config/my-course/seed)" make doc
+```
+
+Keep the value private, outside the repository and outside anything students receive. The same seed with the same source gives the same page.
+
+### Your own placement or hiding
+
+Copy `_hidden-text-hook.lua.j2` into one of your `templates_dir` directories, assign any of the following, and run `stencil gen`. Keep that directory private if the choices should stay private.
+
+| Assign        | Signature                       | Effect                                                                  |
+| ------------- | ------------------------------- | ----------------------------------------------------------------------- |
+| `hook.layers` | `{ tags = false, pdf = false }` | Turns a layer off for every document.                                   |
+| `hook.place`  | `(blocks, first, last, rand)`   | Returns the index to insert after, between `first` and `last`, or nil.  |
+| `hook.hide`   | `(rand)`                        | Returns CSS declarations to use in place of the built-in hiding styles. |
+| `hook.render` | `(body, rand)`                  | Returns the whole HTML for one copy, replacing the built-in markup.     |
+
+`rand(n)` returns a number from 1 to `n` and follows the seed. `blocks` is pandoc's list of top-level blocks. `body` is already escaped. With `hook.render`, the PDF layer is yours to handle as well: stencil only carries its own markup into the PDF. Do not use `display:none` or `visibility:hidden`, which drop the text from a copy.
+
 ## Accessibility
 
 HTML output is natively accessible:

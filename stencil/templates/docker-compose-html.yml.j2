@@ -65,6 +65,9 @@
       - {% if bind == '..' %}../{% endif %}{{ package_output_dir }}:/out:z
 {% endif %}
     working_dir: /workspace
+    environment:
+      # Passed through from the host when it is set there.
+      - STENCIL_PROMPT_SEED
     entrypoint:
       - pandoc
 {% for arg, why in pandoc_argv_doc %}
@@ -89,6 +92,9 @@
       - {% if bind == '..' %}../{% endif %}{{ package_output_dir }}:/out:z
 {% endif %}
     working_dir: /workspace
+    environment:
+      # Passed through from the host when it is set there.
+      - STENCIL_PROMPT_SEED
     entrypoint:
       - pandoc
 {% for arg, why in pandoc_argv_slide %}
