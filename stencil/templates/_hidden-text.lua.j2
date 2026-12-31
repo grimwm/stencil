@@ -88,7 +88,7 @@ local function hiding_rule(rand)
   local needed = {
     "position:absolute", "color:" .. clear(rand), "padding:0", "border:0",
     "width:" .. short .. "px", "height:" .. tall .. "px",
-    "min-width:0", "min-height:0",
+    "min-width:0", "min-height:0", "max-width:none", "max-height:none",
   }
   if not hook.hide then
     for i = #needed, 1, -1 do
@@ -214,7 +214,9 @@ end
 --- inside raw HTML that is still open.
 local function choose(blocks, open, first, last, rand)
   if hook.place then
-    local chosen = math.tointeger(hook.place(blocks, first, last, rand))
+    -- Assigned first: a hook that returns nothing hands tointeger no argument.
+    local chosen = hook.place(blocks, first, last, rand)
+    chosen = chosen and math.tointeger(chosen)
     if chosen then
       return math.max(first, math.min(last, chosen))
     end
@@ -224,17 +226,21 @@ local function choose(blocks, open, first, last, rand)
     weights[i] = weight(blocks[i])
     total = total + weights[i]
   end
-  if total == 0 then
+  local unweighed = total == 0
+  if unweighed then
     for i = first, last do
       weights[i] = 1
     end
     total = last - first + 1
   end
-  local floor = math.max(total * 0.4, math.min(600, total))
+  -- The 600 is characters, so it does not apply when blocks are being counted.
+  local floor = math.max(total * 0.4, unweighed and 0 or math.min(600, total))
   local seen, deep, middle = 0, {}, {}
   for i = first, last do
     seen = seen + weights[i]
-    if i > first and open[i] == 0 and seen >= floor then
+    -- Not right after a `---`: in a deck that can start a slide of its own.
+    if i > first and open[i] == 0 and seen >= floor
+      and blocks[i].t ~= "HorizontalRule" then
       deep[#deep + 1] = i
       if seen <= total * 0.92 then
         middle[#middle + 1] = i
@@ -243,6 +249,9 @@ local function choose(blocks, open, first, last, rand)
   end
   local pool = #middle > 0 and middle or deep
   if #pool == 0 then
+    while last > first and blocks[last].t == "HorizontalRule" do
+      last = last - 1
+    end
     return last
   end
   return pool[rand(#pool)]
@@ -279,17 +288,16 @@ end
 
 --- The {first, last} ranges in one list of blocks that become tab panes,
 --- mirroring the page script: each linked heading up to the next linked
---- heading, or the next one of the first pane's level or higher.
-local function panes(blocks, ids)
+--- heading, or the next one of the first pane's level or higher. `wanted` is
+--- the ids still without a pane, and loses those found here.
+local function panes(blocks, wanted)
   local starts, linked = {}, {}
-  for _, id in ipairs(ids) do
-    for i, block in ipairs(blocks) do
-      local _, found = heading(block)
-      if found == id then
-        starts[#starts + 1] = i
-        linked[i] = true
-        break
-      end
+  for i, block in ipairs(blocks) do
+    local _, found = heading(block)
+    if found and wanted[found] then
+      wanted[found] = nil
+      starts[#starts + 1] = i
+      linked[i] = true
     end
   end
   if #starts == 0 then
@@ -331,25 +339,26 @@ local function plant(blocks, ranges, rand)
   end
 end
 
---- Fills the tab panes found in `blocks` or in the Divs inside it, and says
---- how many.
-local function plant_panes(blocks, ids, rand)
-  local ranges = panes(blocks, ids)
-  if #ranges > 0 then
-    plant(blocks, ranges, rand)
-    return #ranges
-  end
-  local count = 0
+--- Fills the tab panes found in `blocks` and in the Divs inside it, and says
+--- how many. A hidden Div the build is about to drop is not looked into.
+local function plant_panes(blocks, wanted, rand)
+  local ranges = panes(blocks, wanted)
+  local count = #ranges
   for i, block in ipairs(blocks) do
-    if block.t == "Div" then
+    if block.t == "Div"
+      and (planted.show_hidden or not block.classes:includes("hidden")) then
       local content = block.content
-      local found = plant_panes(content, ids, rand)
+      local found = plant_panes(content, wanted, rand)
       if found > 0 then
         block.content = content
         blocks[i] = block
         count = count + found
       end
     end
+  end
+  -- Last, so the insertions cannot move a Div before it is visited.
+  if #ranges > 0 then
+    plant(blocks, ranges, rand)
   end
   return count
 end
@@ -365,13 +374,19 @@ function Pandoc(doc)
   local rand = stream(key)
 
   local blocks = doc.blocks
-  local ids = tab_ids(blocks)
-  local filled = #ids > 0 and plant_panes(blocks, ids, rand) or 0
+  local wanted, tabs = {}, 0
+  for _, id in ipairs(tab_ids(blocks)) do
+    if not wanted[id] then
+      wanted[id] = true
+      tabs = tabs + 1
+    end
+  end
+  local filled = tabs > 0 and plant_panes(blocks, wanted, rand) or 0
   if filled == 0 then
     plant(blocks, { { 1, #blocks } }, rand)
-  elseif filled < #ids then
+  elseif filled < tabs then
     -- stderr, not a pandoc warning, which would fail the build.
-    io.stderr:write("note: " .. (#ids - filled)
+    io.stderr:write("note: " .. (tabs - filled)
       .. " tab(s) have no heading to carry `ai_prompt`\n")
   end
   doc.blocks = blocks

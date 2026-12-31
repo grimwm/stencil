@@ -1184,10 +1184,10 @@ function showText(font, line) {
 const SPOT_RGB = [254, 253, 252];
 
 // Takes each hidden block out of the page before anything reads its text, and
-// leaves a one-glyph marker where it stood in the reading order. A block is
-// known by what it does -- hidden from screen readers, positioned out of the
-// flow, a pixel or two in size, painted clear -- because it has no fixed name
-// or place.
+// leaves a one-glyph marker where it stood in the reading order. A block has no
+// fixed name or place, so it is known by its shape: hidden from screen readers,
+// out of the flow, a pixel or two in size, painted clear, with the rule for its
+// one class right beside it. An author's own hidden element lacks the last.
 async function takeHiddenText(page) {
   await page.emulateMediaType("print");
   const found = await page.evaluate((rgb) => {
@@ -1195,7 +1195,14 @@ async function takeHiddenText(page) {
       document.querySelectorAll('[aria-hidden="true"]')
     ).filter((el) => {
       const style = getComputedStyle(el);
+      const ruled = [el.previousElementSibling, el.nextElementSibling].some(
+        (beside) =>
+          beside !== null &&
+          beside.tagName === "STYLE" &&
+          beside.textContent.startsWith(`.${el.className}{`)
+      );
       return (
+        ruled &&
         style.position === "absolute" &&
         /^rgba\(.*, 0\)$/.test(style.color) &&
         parseFloat(style.width) <= 2 &&
@@ -1335,14 +1342,15 @@ async function writeHiddenText(pdf, hidden) {
   const tagName = `F${suffix + 1}`;
   const tags = tagFont(context);
   // Skia writes the stroke and fill colours on one line:
-  // ".9961 .9922 .9882 RG .9961 .9922 .9882 rg".
-  const isSpot = (line) =>
-    [...line.matchAll(/([\d.]+) ([\d.]+) ([\d.]+) (?:rg|scn|sc)\b/g)].some(
-      (match) =>
-        SPOT_RGB.every(
-          (v, i) => Math.abs(Number(match[i + 1]) - v / 255) < 0.001
-        )
-    );
+  // ".9961 .9922 .9882 RG .9961 .9922 .9882 rg". A page may use the colour
+  // too, so the marker is also known by being one glyph drawn while that
+  // colour is still the fill.
+  const fill = /([\d.]+) ([\d.]+) ([\d.]+) (?:rg|scn|sc)\b/g;
+  const isSpot = (match) =>
+    SPOT_RGB.every((v, i) => Math.abs(Number(match[i + 1]) - v / 255) < 0.001);
+  const isMarker = (block) =>
+    (block.match(/\b(?:Tj|TJ)\b/g) || []).length === 1 &&
+    /<[0-9A-Fa-f]{2,4}> Tj/.test(block);
   let written = 0;
   const textOps = (item, size) => {
     const ops = [];
@@ -1398,15 +1406,18 @@ async function writeHiddenText(pdf, hidden) {
     let waiting = [];
     let changed = false;
     for (const line of lines) {
-      if (isSpot(line)) armed = true;
+      // The last colour set wins, and Q or a gray or CMYK fill ends it.
+      const colours = [...line.matchAll(fill)];
+      if (colours.length) armed = isSpot(colours[colours.length - 1]);
+      else if (/(?:^|\s)(?:Q|g|k)(?:\s|$)/.test(line)) armed = false;
       if (armed && marker === null && /^\s*BT\b/.test(line)) marker = [];
       if (marker !== null) {
         marker.push(line);
         if (!/\bET\s*$/.test(line)) continue;
         const block = marker.join("\n");
         marker = null;
-        armed = false;
-        const item = hidden[written];
+        const item = isMarker(block) ? hidden[written] : null;
+        if (item) armed = false;
         if (!item) {
           out.push(block);
           continue;
@@ -1470,11 +1481,11 @@ async function writeHiddenText(pdf, hidden) {
         "EMC",
       ];
       addFonts(page);
-      const stream = context.register(context.stream(ops.join("\n") + "\n"));
-      const contents = page.node.Contents();
-      const resolved = contents ? context.lookup(contents) : null;
-      if (resolved instanceof PDFArray) resolved.push(stream);
-      else page.node.set(PDFName.of("Contents"), context.obj([contents, stream]));
+      // addContentStream keeps /Contents an array of references. Contents()
+      // hands back the stream itself, which may not sit in an array.
+      page.node.addContentStream(
+        context.register(context.stream(ops.join("\n") + "\n"))
+      );
     }
   }
   return written;

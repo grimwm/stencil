@@ -7,8 +7,11 @@ TAG_BASE = 0xE0000
 
 def rule(soup, node) -> str:
     """The style rule written for this block's class, or an empty string."""
+    beside = (node.find_previous_sibling(), node.find_next_sibling())
     for name in node.get("class") or []:
-        for style in soup.find_all("style"):
+        for style in beside:
+            if getattr(style, "name", None) != "style":
+                continue
             text = style.get_text()
             if text.startswith(f".{name}{{"):
                 return text

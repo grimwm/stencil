@@ -874,7 +874,7 @@ Copy `_hidden-text-hook.lua.j2` into one of your `templates_dir` directories, as
 | `hook.hide`   | `(rand)`                        | Returns CSS declarations, as a string or a list, in place of the built-in ones. |
 | `hook.render` | `(body, rand)`                  | Returns the whole HTML for one copy, replacing the built-in markup.             |
 
-Stencil still adds the declarations that keep the block out of sight, after yours. `rand(n)` returns a number from 1 to `n` and follows the seed. `blocks` is pandoc's list of top-level blocks. `body` is already escaped. With `hook.render`, the PDF layer is yours to handle as well: stencil only carries its own markup into the PDF. Do not use `display:none` or `visibility:hidden`, which drop the text from a copy.
+Stencil still adds the declarations that keep the block out of sight, after yours. `rand(n)` returns a number from 1 to `n` and follows the seed. `blocks` is the list being placed into: the document's top-level blocks, or a Div's contents when tab headings sit inside one. `body` is already escaped. With `hook.render`, the PDF layer is yours to handle as well: stencil only carries its own markup into the PDF. Do not use `display:none` or `visibility:hidden`, which drop the text from a copy.
 
 ## Accessibility
 

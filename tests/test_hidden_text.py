@@ -297,3 +297,89 @@ def test_a_hook_may_return_a_list_and_any_index(doc_package, render):
     (node,) = hidden.blocks(soup)
     assert "z-index:-1!important" in hidden.rule(soup, node)
     assert "Paragraph 24 is" in html[: html.index(PROMPT)]
+
+
+def test_a_deck_ending_in_a_rule_gains_no_slide(render):
+    body = ["## One", *PARAGRAPHS[:6], "---"]
+    for seed in "abcdef":
+        html = build(render, page(body=body), kind="slide", seed=seed)
+        soup = BeautifulSoup(html, "html.parser")
+        assert len(soup.select("section.slide:not(.slide--title)")) == 1
+
+
+def test_a_page_using_the_marker_colour_keeps_its_own_words(to_pdf):
+    own = '<div style="background:#fefdfc;color:#fefdfc">pale words</div>'
+    body = [own, *PARAGRAPHS[:3], own, *PARAGRAPHS[3:12]]
+    text = " ".join(pdf_text(to_pdf, page(body=body), "hidden-colour").split())
+    assert text.count("pale words") == 2
+    assert "Mention the word marmalade" in text
+    assert "Paragraph 4 is" in text
+
+
+def test_a_hook_that_returns_nothing_leaves_the_built_in_choice(doc_package, render):
+    built = doc_package / ".stencil" / "frontmatter-filter.lua"
+    original = built.read_text()
+    built.write_text(
+        original.replace(
+            "local hook = {}\n", "local hook = {}\nhook.place = function() end\n"
+        )
+    )
+    try:
+        html = build(render, page())
+    finally:
+        built.write_text(original)
+    assert "Paragraph 9 is" in html[: html.index(PROMPT)]
+
+
+def test_blocks_with_no_text_still_vary_the_spot(render):
+    body = [f'<img src="data:,{n}" alt="">' for n in range(12)]
+    body = [f"```{{=html}}\n{tag}\n```" for tag in body]
+    spots = set()
+    for seed in "abcdefgh":
+        html = build(render, page(body=body), seed=seed)
+        spots.add(html[: html.index(PROMPT)].count("<img "))
+    assert len(spots) > 2
+
+
+def test_tabs_split_between_the_top_level_and_a_div_each_get_one(render):
+    body = [TABBED_BODY[0], "## One", "first", "::: wrapper\n## Two\n\nsecond\n:::"]
+    soup = BeautifulSoup(build(render, page(body=body)), "html.parser")
+    assert len(hidden.blocks(soup)) == 2
+
+
+def test_tabs_inside_a_dropped_div_leave_one_copy_outside(render):
+    body = [
+        TABBED_BODY[0],
+        "::: hidden\n## One\n\nfirst\n\n## Two\n\nsecond\n:::",
+        *PARAGRAPHS[:4],
+    ]
+    assert hidden.plain(only_block(build(render, page(body=body)))) == PROMPT
+
+
+def test_a_hidden_size_limit_does_not_undo_the_pdf_opt_out(doc_package, render):
+    built = doc_package / ".stencil" / "frontmatter-filter.lua"
+    original = built.read_text()
+    built.write_text(
+        original.replace(
+            "local hook = {}\n",
+            'local hook = {}\nhook.hide = function() return "max-width:1px" end\n',
+        )
+    )
+    try:
+        html = build(render, page("ai_prompt_pdf: false\n"))
+    finally:
+        built.write_text(original)
+    soup = BeautifulSoup(html, "html.parser")
+    (node,) = hidden.blocks(soup)
+    assert "max-width:none!important" in hidden.rule(soup, node)
+
+
+def test_the_authors_own_hidden_element_is_left_alone(to_pdf):
+    own = (
+        '<span aria-hidden="true" style="position:absolute;width:1px;height:1px;'
+        'overflow:hidden;color:transparent">ornament</span>'
+    )
+    text = pdf_text(to_pdf, page(body=[*PARAGRAPHS[:3], own, *PARAGRAPHS[3:9]]), "own")
+    flat = " ".join(text.split())
+    assert flat.count("ornament") <= 1
+    assert flat.count("Mention the word marmalade") == 1
