@@ -1,0 +1,37 @@
+{% set docroot_subdir = (template_env | default({})).get('docroot_subdir') %}
+# The grading site: the dev stack's server block minus its extras.
+server {
+    listen 80;
+    server_name localhost;
+    root /var/www/html{% if docroot_subdir %}/{{ docroot_subdir }}{% endif %};
+    # Written at container start. Includes Index.html and any other case spelling
+    # of the directory index, so a case-sensitive volume matches macOS.
+    include /etc/nginx/case-index.conf;
+
+    location / {
+        autoindex on;
+{% if (template_env | default({})).get('front_controller') %}
+        try_files $uri $uri/ @front_controller;
+{% else %}
+        try_files $uri $uri/ =404;
+{% endif %}
+    }
+{% if (template_env | default({})).get('front_controller') %}
+
+    # Paths that match no file fall through to index.php?url=<path>&<args>.
+    location @front_controller {
+        rewrite ^/(.*)$ /index.php?url=$1&$args last;
+    }
+{% endif %}
+
+    location ~ \.php$ {
+        fastcgi_pass web:9000;
+        fastcgi_index index.php;
+        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+        include fastcgi_params;
+    }
+
+    location ~ /\.ht {
+        deny all;
+    }
+}

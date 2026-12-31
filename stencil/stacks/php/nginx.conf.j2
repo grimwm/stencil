@@ -1,0 +1,68 @@
+{% set docroot_subdir = (template_env | default({})).get('docroot_subdir') %}
+server {
+    listen 80;
+    server_name localhost;
+    root /var/www/html{% if docroot_subdir %}/{{ docroot_subdir }}{% endif %};
+    # Written at container start. Includes Index.html and any other case spelling
+    # of the directory index, so a case-sensitive volume matches macOS.
+    include /etc/nginx/case-index.conf;
+{% if has_mysql %}
+    # phpMyAdmin is a sibling container, not a directory of files. ^~ keeps
+    # index.php there from falling through to the php-fpm location below.
+    # The directory that makes the autoindex of / list it is created at
+    # container start when NGINX_PMA_INDEX=1.
+    location = /phpMyAdmin {
+        # A relative redirect is rewritten to the container listen port (80),
+        # which drops the published port. Use the host the browser sent.
+        return 301 $scheme://$http_host/phpMyAdmin/;
+    }
+
+    location ^~ /phpMyAdmin/ {
+        proxy_pass http://phpMyAdmin:80/;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_redirect off;
+    }
+{% endif %}
+{# The "view source" panel is a grading affordance, so it is a key of the
+   grading block rather than a loose template_env flag. `grading` is None for
+   every package that does not turn the capability on, hence the guard. #}
+{% if grading is defined and grading and grading.get('view_source') %}
+{% include 'nginx-view-source.conf' %}
+{% endif %}
+
+    location / {
+        autoindex on;
+{% if (template_env | default({})).get('front_controller') %}
+        try_files $uri $uri/ @front_controller;
+{% else %}
+        try_files $uri $uri/ =404;
+{% endif %}
+    }
+{% if (template_env | default({})).get('front_controller') %}
+
+    # Front-controller rewrite: paths that don't match a real file/dir fall through to
+    # `index.php?url=<path>&<args>`. Lets routing-style apps (e.g. one that reads
+    # `$_GET['url']`) work without an Apache .htaccess RewriteRule. Real files still
+    # match first via the `try_files` chain above, so multi-file layouts are unaffected.
+    location @front_controller {
+        rewrite ^/(.*)$ /index.php?url=$1&$args last;
+    }
+{% endif %}
+
+{% if has_web %}
+    location ~ \.php$ {
+        fastcgi_pass web:9000;
+        fastcgi_index index.php;
+        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+        include fastcgi_params;
+    }
+{% endif %}
+
+    location ~ /\.ht {
+        deny all;
+    }
+}

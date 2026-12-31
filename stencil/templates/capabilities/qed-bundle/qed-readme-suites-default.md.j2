@@ -1,0 +1,8 @@
+{% if qed_info.engine == 'playwright' %}
+4. Add each file in `tests/` as its own test script (suite), test type
+   **playwright**, in order, keeping its name. `P<n>` browses the member's page
+   at `{{ stack_info.base_url }}/pn/`.
+{% else %}
+4. Add each file in `tests/` as its own test script (suite), test type
+   **shell**, in order, keeping its name. `P<n>` grades part n alone.
+{% endif %}

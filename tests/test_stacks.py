@@ -1,0 +1,232 @@
+"""The stack format, its loader, and the bundle each built-in stack produces."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+
+import pytest
+import yaml
+
+from stack_samples import package, write_project
+from stencil import generate, stacks
+
+BUILTINS = ["custom", "node", "php", "python", "static"]
+
+# Every service key QED accepts.
+QED_SERVICE_KEYS = {
+    "image", "build", "environment", "command", "entrypoint", "working_dir",
+    "healthcheck", "depends_on", "volumes", "x-qed",
+}
+
+
+def gen(root, packages):
+    write_project(root, packages)
+    config = generate.load_config(root / ".config.yaml")
+    env = generate.build_environment(config, root)
+    generate.validate_config(config, env, root)
+    for package_id in config["packages"]:
+        out = generate.generate_package(
+            env, config, root, package_id, config_dir=root
+        )
+        assert out is not None
+    return root
+
+
+def stack_dir(root, name, manifest, files=None):
+    directory = root / name
+    directory.mkdir(parents=True)
+    (directory / "stack.yaml").write_text(yaml.safe_dump(manifest))
+    for relative, text in (files or {}).items():
+        (directory / relative).parent.mkdir(parents=True, exist_ok=True)
+        (directory / relative).write_text(text)
+    return directory
+
+
+def git(cwd, *args):
+    subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+         "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false",
+         "-c", "core.hooksPath=/dev/null", *args],
+        cwd=cwd, check=True, capture_output=True,
+    )
+
+
+@pytest.fixture
+def repo(tmp_path, monkeypatch):
+    """A tagged git repository holding a stack that extends static."""
+    monkeypatch.setenv("STENCIL_CACHE_DIR", str(tmp_path / "cache"))
+    root = tmp_path / "repo"
+    stack_dir(
+        root, "stacks/java",
+        {"id": "java", "extends": "static",
+         "templates": [{"src": "JAVA", "dest": ".stencil/JAVA"}]},
+        {"JAVA": "java {{ package_id }}\n"},
+    )
+    git(root, "init", "-q", "-b", "main")
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "stack")
+    git(root, "tag", "v1.0")
+    head = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True
+    ).stdout.strip()
+    return f"file://{root}//stacks/java", head, root
+
+
+def test_every_builtin_is_in_the_plugin_format():
+    assert stacks.builtin_names() == BUILTINS
+    for name in BUILTINS:
+        assert stacks.resolve(name, None).name == name
+
+
+@pytest.mark.parametrize("name", BUILTINS)
+def test_each_stack_produces_a_valid_qed_bundle(tmp_path, name):
+    root = gen(tmp_path / "p", {"hw": package(name)})
+    qed = root / "hw" / "qed"
+    compose = yaml.safe_load((qed / "compose.yml").read_text())
+    assert compose["x-qed"]["parts"] == {"P1": "p1"}
+    assert "web" in compose["services"]
+    checks = [s for s in compose["services"].values() if "x-qed" in s]
+    assert checks, "every stack brings its own linter"
+    for service_name, service in compose["services"].items():
+        assert set(service) <= QED_SERVICE_KEYS, service_name
+        if "build" in service:
+            assert (qed / service["build"]["dockerfile"]).is_file(), service_name
+        for volume in service.get("volumes", []):
+            source = volume.split(":")[0]
+            if source.startswith("."):
+                assert (qed / source).exists(), volume
+    for required in ("README.md", "grader-instructions.txt", "tests/P1.sh"):
+        assert (qed / required).is_file(), required
+    if name != "php":
+        assert "php" not in (qed / "compose.yml").read_text().lower()
+    dev = yaml.safe_load((root / "hw/.stencil/web.compose.yml").read_text())
+    assert "web" in dev["services"]
+    assert not (root / "hw/.stencil/stack.json").exists()
+
+
+@pytest.mark.parametrize("name", BUILTINS)
+def test_mysql_is_optional_on_every_stack(tmp_path, name):
+    root = gen(tmp_path / "p", {"hw": package(name, services=["web", "mysql"])})
+    compose = yaml.safe_load((root / "hw/qed/compose.yml").read_text())
+    assert "mysql" in compose["services"]
+    assert (root / "hw/qed/seed/init.sql").is_file()
+    dev = yaml.safe_load((root / "hw/.stencil/mysql.compose.yml").read_text())
+    assert "mysql" in dev["services"]
+    assert ("phpMyAdmin" in dev["services"]) is (name == "php")
+
+
+def test_the_seed_carries_the_declared_dumps(tmp_path):
+    root = tmp_path / "p"
+    (root / "hw/db").mkdir(parents=True)
+    (root / "hw/db/world.sql").write_text("CREATE TABLE t (id int);\n")
+    imports = {"target": "import-world", "database": "world", "file": "db/world.sql"}
+    gen(root, {"hw": package("static", services=["web", "mysql"], sql_import=imports)})
+    seed = (root / "hw/qed/seed/init.sql").read_text()
+    assert "CREATE DATABASE IF NOT EXISTS `world`;" in seed
+    assert "CREATE TABLE t (id int);" in seed
+
+
+def test_a_local_folder_stack_extends_and_overrides_only_what_changes(tmp_path):
+    root = tmp_path / "p"
+    stack_dir(
+        root, "mine",
+        {"id": "mine", "extends": "static"},
+        {"lint-html.sh": "#!/bin/sh\n# mine\n"},
+    )
+    gen(root, {"hw": package("./mine")})
+    assert (root / "hw/qed/lint-html.sh").read_text() == "#!/bin/sh\n# mine\n"
+    # Inherited unchanged from static.
+    assert "html-validate@" in (root / "hw/qed/lint-html.Dockerfile").read_text()
+
+
+def test_instructor_suites_replace_the_defaults(tmp_path):
+    root = tmp_path / "p"
+    (root / "suites").mkdir(parents=True)
+    body = "// {{ not a template }}\n"
+    (root / "suites/P1.spec.ts").write_text(body)
+    gen(root, {"hw": package("static", qed={"parts": ["p1"], "tests": "suites"})})
+    assert (root / "hw/qed/tests/P1.spec.ts").read_text() == body
+    assert not (root / "hw/qed/tests/P1.sh").exists()
+
+
+def test_a_git_stack_pinned_to_a_tag_records_its_commit(tmp_path, repo):
+    url, head, _ = repo
+    root = gen(tmp_path / "p", {"hw": package(f"{url}@v1.0")})
+    assert (root / "hw/.stencil/JAVA").read_text() == "java hw\n"
+    lock = json.loads((root / "hw/.stencil/stack.json").read_text())
+    assert lock["resolved"][0]["commit"] == head
+    assert head in (root / "hw/qed/compose.yml").read_text()
+
+
+def test_a_pinned_commit_and_the_cache(tmp_path, repo):
+    url, head, source = repo
+    assert stacks.resolve(f"{url}@{head}", tmp_path).commits[0]["commit"] == head
+    stacks.resolve(f"{url}@v1.0", tmp_path)
+    source.rename(tmp_path / "gone")
+    # Both pins are now answered from the cache.
+    assert stacks.resolve(f"{url}@v1.0", tmp_path).commits[0]["commit"] == head
+    assert stacks.resolve(f"{url}@{head}", tmp_path).name == "java"
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [
+        "github.com/someone/stencil-stack-java",
+        "https://example.invalid/a/b.git",
+        "git@example.invalid:a/b.git",
+    ],
+)
+def test_an_unpinned_reference_is_refused(tmp_path, spec):
+    with pytest.raises(stacks.StackError, match="not pinned"):
+        stacks.resolve(spec, tmp_path)
+
+
+def test_a_branch_is_not_a_pin(tmp_path, repo):
+    url, _, _ = repo
+    with pytest.raises(stacks.StackError, match="not a tag"):
+        stacks.resolve(f"{url}@main", tmp_path)
+
+
+def test_a_symlink_in_a_fetched_stack_is_refused(tmp_path, repo):
+    url, _, source = repo
+    (source / "stacks/java/leak").symlink_to("/etc/passwd")
+    git(source, "add", "-A")
+    git(source, "commit", "-q", "-m", "link")
+    git(source, "tag", "v2.0")
+    with pytest.raises(stacks.StackError, match="symbolic link"):
+        stacks.resolve(f"{url}@v2.0", tmp_path)
+
+
+def test_a_fetched_stack_renders_in_a_sandbox(tmp_path, repo):
+    url, _, source = repo
+    (source / "stacks/java/JAVA").write_text(
+        "{{ ''.__class__.__mro__[1].__subclasses__() }}\n"
+    )
+    git(source, "commit", "-q", "-a", "-m", "escape")
+    git(source, "tag", "v3.0")
+    with pytest.raises(Exception, match="unsafe|SecurityError|access to attribute"):
+        gen(tmp_path / "p", {"hw": package(f"{url}@v3.0")})
+
+
+@pytest.mark.parametrize(
+    "manifest,message",
+    [
+        ({"extends": "./"}, "circle"),
+        ({"nope": 1}, "unknown keys"),
+        ({"templates": [{"src": "a"}]}, "needs a src and a dest"),
+    ],
+)
+def test_a_bad_manifest_is_named(tmp_path, manifest, message):
+    stack_dir(tmp_path, "bad", manifest)
+    with pytest.raises(stacks.StackError, match=message):
+        stacks.resolve("./bad", tmp_path)
+
+
+def test_a_project_capability_replaces_the_builtin_of_its_id(tmp_path):
+    write_project(tmp_path, {})
+    cap = tmp_path / "caps" / "mysql"
+    cap.mkdir(parents=True)
+    (cap / "capability.yaml").write_text("id: mysql\nwhen: has_mysql\n")
+    loaded = generate.loaded_capabilities({"capabilities_dir": "caps"}, tmp_path)
+    assert [c.directory for c in loaded if c.id == "mysql"] == [cap]

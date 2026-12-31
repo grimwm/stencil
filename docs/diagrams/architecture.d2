@@ -1,0 +1,32 @@
+direction: right
+
+config: ".config.yaml\npackages: stack, services, qed" {shape: page}
+stencil: "stencil gen" {shape: hexagon}
+
+stacks: "Stacks (plugins)" {
+  builtin: "built in\nphp  static  node\npython  custom"
+  folder: "local folder\n./stacks/mine"
+  git: "git repository\npinned @tag or @commit"
+}
+
+package: "Generated package" {
+  make: "Makefile"
+  dot: ".stencil/\nDockerfiles, compose files, linters"
+  code: "htdocs/\nstudent code"
+}
+
+bundle: "QED bundle (qed/)" {
+  compose: "compose.yml"
+  images: "Dockerfiles and lint scripts"
+  seed: "seed/init.sql (with mysql)"
+  tests: "tests/P1 .. Pn"
+  notes: "grader-instructions.txt\nREADME.md"
+}
+
+qed: "QED" {shape: cloud}
+
+config -> stencil
+stacks -> stencil: "stack.yaml + templates"
+stencil -> package
+stencil -> bundle: "when qed: is set"
+bundle -> qed: "instructor uploads"

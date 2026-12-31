@@ -1,0 +1,76 @@
+{% if not has_web %}
+{% include 'services.mk.j2' %}
+{% endif %}
+
+.PHONY: mysql mysql-import mysql-reset mysql-version lint-sql fix-sql{% if not has_web %} lint fix{% endif %} run{% for imp in sql_imports %} {{ imp.target }}{% endfor %}
+
+
+# Note: Credentials should match MYSQL_USER and MYSQL_PASSWORD in mysql.compose.yml
+mysql: ## Open MySQL shell (usage: `make mysql` or `make mysql ARGS="-e 'SHOW DATABASES'"`)
+	$(STENCIL_COMPOSE) exec mysql mysql -u root -prootsecret $(ARGS)
+
+mysql-import: ## Run a SQL file directly (usage: make mysql-import FILE=path/to/file.sql)
+ifndef FILE
+	@echo "Usage: make mysql-import FILE=<path/to/file.sql>"
+	@echo "Example: make mysql-import FILE=database.sql"
+else
+	$(STENCIL_COMPOSE) exec -T mysql mysql -u root -prootsecret --table < $(FILE)
+endif
+
+mysql-reset: ## Reset MySQL database (removes all data)
+	$(STENCIL_COMPOSE) down -v mysql
+	$(STENCIL_COMPOSE) up -d mysql
+	@echo "MySQL database reset. Waiting for it to be ready..."
+ifeq ($(OS),Windows_NT)
+	@powershell -NoProfile -Command "Start-Sleep -Seconds 5"
+else
+	@sleep 5
+endif
+	@echo "MySQL is ready."
+
+mysql-version: ## Check MySQL version (requires environment to be running)
+	$(STENCIL_COMPOSE) exec mysql mysql -u app -psecret -e "SELECT VERSION();"
+
+fix-sql: ## Fix SQL files
+	$(STENCIL_COMPOSE) pull fix-sql
+	$(call compose_once,fix-sql)
+
+lint-sql: fix-sql ## Lint SQL files
+	$(STENCIL_COMPOSE) pull lint-sql
+	$(call compose_once,lint-sql)
+
+# Prerequisite-only, same shape as `pkg` below. web.mk owns `lint` and `fix`
+# when this package also serves HTML or PHP, and this line adds SQL to them.
+# A SQL-only package has no web.mk, so these rules are the whole target.
+{% if has_web %}
+lint: lint-sql
+fix: fix-sql
+{% else %}
+lint: lint-sql ## Lint SQL files
+fix: fix-sql ## Fix SQL files
+{% endif %}
+
+run: ## Run a SQL file (usage: make run P=1)
+ifndef P
+	@echo "Usage: make run P=<problem_number>"
+	@echo "Example: make run P=1"
+else
+	$(STENCIL_COMPOSE) exec -T mysql mysql -u root -prootsecret --table < db/p$(P).sql
+endif
+{% for imp in sql_imports %}
+
+{{ imp.target }}: ## Import the {{ imp.database }} database (no-op if {{ imp.file }} is missing)
+ifeq ($(wildcard {{ imp.file }}),)
+	@echo "Skipping {{ imp.target }}: {{ imp.file }} not found."
+else
+	$(STENCIL_COMPOSE) exec mysql mysql -u root -prootsecret -e "CREATE DATABASE IF NOT EXISTS {{ imp.database }};"
+	$(STENCIL_COMPOSE) exec -T mysql mysql -u root -prootsecret {{ imp.database }} < {{ imp.file }}
+	@echo "{{ imp.database | capitalize }} database imported successfully."
+endif
+{% endfor %}
+{% if package_type == "zip" %}
+
+# Prerequisite-only rule; stencil's Makefile-pkg carries the recipe. See the
+# same shape in web.mk.
+pkg: lint-sql
+{% endif %}

@@ -1,0 +1,12 @@
+# An optional MySQL database beside a stack. A stack overrides any of these
+# files by shipping one with the same name (php adds phpMyAdmin that way).
+id: mysql
+when: "has_mysql and stack"
+templates:
+  - src: .sqlfluff
+    dest: .stencil/.sqlfluff
+fragments:
+  - src: mysql.mk.j2
+    dest: .stencil/mysql.mk
+  - src: mysql.compose.yml.j2
+    dest: .stencil/mysql.compose.yml

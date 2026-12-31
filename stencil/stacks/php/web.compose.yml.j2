@@ -1,0 +1,112 @@
+services:
+  web:
+    build:
+      context: ..
+      dockerfile: .stencil/Dockerfile
+    volumes:
+      - ../htdocs:/var/www/html
+{% if has_mysql %}
+    depends_on:
+      mysql:
+        condition: service_healthy
+{% endif %}
+    networks:
+      - app-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "php-fpm-healthcheck"]
+      interval: 5s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+{% include 'nginx.compose.yml.j2' %}
+
+  lint-html:
+    image: docker.io/library/node:lts-alpine
+    volumes:
+      - ../htdocs:/workspace:ro,z
+    working_dir: /workspace
+    environment:
+      - NPM_CONFIG_UPDATE_NOTIFIER=false
+      - NO_COLOR=1
+      - FORCE_COLOR=0
+    entrypoint:
+      - sh
+      - -c
+      - |
+        if find . -name "*.html" -type f | grep -q .; then
+          echo '{"extends":["html-validate:standard"],"rules":{"void-style":["error",{"style":"omit"}],"no-trailing-whitespace":"error","attr-quotes":["error",{"unquoted":false}],"attribute-allowed-values":"off"}}' > /tmp/.htmlvalidate.json
+          npx --yes html-validate --config /tmp/.htmlvalidate.json "**/*.html"
+        else
+          echo "No HTML files found to lint"
+        fi
+    restart: "no"
+
+  fix-html:
+    image: docker.io/library/node:lts-alpine
+    volumes:
+      - ../htdocs:/workspace:z
+    working_dir: /workspace
+    environment:
+      - NPM_CONFIG_UPDATE_NOTIFIER=false
+    entrypoint:
+      - sh
+      - -c
+      - |
+        if find . -name "*.html" -type f | grep -q .; then
+          echo "Formatting HTML files..."
+          npm install --prefix /tmp/fmt prettier @awmottaz/prettier-plugin-void-html && \
+          /tmp/fmt/node_modules/.bin/prettier \
+            --plugin /tmp/fmt/node_modules/@awmottaz/prettier-plugin-void-html/prettier-plugin-void-html.js \
+            --ignore-path .prettierignore --print-width 120 --write "**/*.html"
+        else
+          echo "No HTML files found to format"
+        fi
+    restart: "no"
+
+  lint-php:
+    image: docker.io/library/php:8.3-cli
+    volumes:
+      - ../htdocs:/workspace:ro,z
+    working_dir: /workspace
+    entrypoint:
+      - sh
+      - -c
+      - |
+        if find . -name "*.php" -type f | grep -q .; then
+          # Syntax check all PHP files
+          find . -name "*.php" -print0 | xargs -0 -n1 php -l && \
+          # Run PHP_CodeSniffer
+          curl -sL https://squizlabs.github.io/PHP_CodeSniffer/phpcs.phar -o /tmp/phpcs.phar && \
+          php /tmp/phpcs.phar --no-colors --standard=PSR12 --exclude=PSR1.Files.SideEffects --extensions=php .
+        else
+          echo "No PHP files found to lint"
+        fi
+    restart: "no"
+
+  fix-php:
+    image: docker.io/library/php:8.3-cli
+    volumes:
+      - ../htdocs:/workspace:z
+    working_dir: /workspace
+    entrypoint:
+      - sh
+      - -c
+      - |
+        if find . -name "*.php" -type f | grep -q .; then
+          # Syntax check first (can't auto-fix syntax errors)
+          echo "Checking PHP syntax..."
+          find . -name "*.php" -print0 | xargs -0 -n1 php -l || exit 1
+          # Run PHP Code Beautifier and Fixer
+          echo "Fixing PHP style issues..."
+          curl -sL https://squizlabs.github.io/PHP_CodeSniffer/phpcbf.phar -o /tmp/phpcbf.phar && \
+          php /tmp/phpcbf.phar --standard=PSR12 --extensions=php . || true
+        else
+          echo "No PHP files found to fix"
+        fi
+    restart: "no"
+
+networks:
+  app-network:
+    driver: bridge

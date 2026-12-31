@@ -9,6 +9,13 @@ and the closed epics in `.beads/issues.jsonl` are the readable index.
 How the version gets bumped is written down in
 [AGENTS.md](AGENTS.md#cutting-a-release), not here.
 
+## 1.18.0
+
+- **`stack:` gives a web service its image, linter and compose services.** Five stacks are built in: `php`, `static`, `node`, `python` and `custom`, the last taking your own Dockerfile and lint command. A stack is a folder with a `stack.yaml`; `extends:` inherits one, and a stack can also come from a local folder or a git repository pinned to a tag or full commit, with the resolved commit written to `.stencil/stack.json`. A package that sets no `stack:` generates what it did before. See [docs/stacks.md](docs/stacks.md).
+- **`qed:` writes a QED services folder.** `qed/` holds the compose file, the images, the database seed, one test suite per part and the grader's build instructions, with smoke suites by default or your own from a folder. See [docs/qed-bundle.md](docs/qed-bundle.md).
+- **MySQL is built in as an optional database beside a stack.** A project capability with the same `id` as a built-in one (`mysql`, `qed-bundle`) now replaces it. A project with its own `web` capability keeps working until a package sets `stack:`, which is refused while that capability is loaded.
+- **The guides are rewritten for a new instructor,** with a quick start per stack, troubleshooting, and D2 diagrams. The SVGs are committed, and CI fails when one is stale.
+
 ## 1.17.0
 
 - **`package_include_stencil: true` puts `.stencil/` into a zip of `.`.** A package with `package_sources: [.]` packed everything but `.stencil/`, so a submitted project could not be built as handed in: its `Makefile` includes `.stencil/*.mk`. Set the key on that package to include the directory. It applies only to a zip of `.`; anywhere else, or set to anything but `true` or `false`, it is a configuration error.

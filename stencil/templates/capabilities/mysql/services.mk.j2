@@ -1,0 +1,13 @@
+# The targets that drive a database with no web service beside it.
+SERVICES = mysql
+
+.PHONY: up down ps
+
+up: ## Start the database
+	$(STENCIL_COMPOSE) up -d $(SERVICES)
+
+down: ## Stop the database
+	$(STENCIL_COMPOSE) down $(SERVICES)
+
+ps: ## Show status of running containers
+	$(STENCIL_COMPOSE) ps

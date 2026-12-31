@@ -1,0 +1,19 @@
+shape: sequence_diagram
+
+instructor: Instructor
+stencil: stencil
+package: "Package folder"
+qed: QED
+student: Student
+
+instructor -> package: "write README, starter code, .config.yaml"
+instructor -> stencil: "make gen / stencil gen <package>"
+stencil -> package: "Makefile, .stencil/, qed/"
+instructor -> qed: "upload qed/ as services files"
+instructor -> qed: "set grader instructions and test suites P1..Pn"
+instructor -> student: "hand out the package"
+student -> package: "make up, make lint"
+student -> qed: "submit zip holding htdocs/"
+qed -> qed: "start services with the submission mounted"
+qed -> qed: "run each part's lint checks and suite"
+qed -> student: "score per part"

@@ -1,26 +1,214 @@
 # Stencil
 
-Generate project scaffolding from Jinja2 templates and YAML configuration.
+Stencil builds assignment and handout packages from one YAML file. You describe a package
+(its documents, its web stack, its database, how it is graded) and `stencil gen` writes what
+that package needs: a `Makefile`, Dockerfiles, compose files, linters and, for graded work, a
+**QED bundle** you upload to [QED](docs/qed-bundle.md). Students get a folder where `make up`
+starts the app and `make pkg` builds the zip they submit.
 
-Stencil renders Jinja2 templates into per-package output directories, driven by a YAML config file. A package gets the files of every _capability_ whose rule matches it, and none of the files of a capability whose rule does not.
+Stencil generates files; it does not run your students' code itself. Docker or Podman does.
 
-Two companion guides: [STENCIL.md](STENCIL.md) describes the bundled templates and package
-configuration; the [Authoring Guide](AUTHORING.md) covers writing the markdown itself, including
-when to build a document and when to build a slide deck.
+![How stencil, stacks, packages and the QED bundle fit together](docs/diagrams/architecture.svg)
+
+**Documentation**
+
+| Read                                       | For                                                   |
+| ------------------------------------------ | ----------------------------------------------------- |
+| This page                                  | Installing, a first package on each stack             |
+| [Stacks](docs/stacks.md)                   | The built-in stacks, writing, extending and pinning   |
+| [The QED bundle](docs/qed-bundle.md)       | Setting up a graded problem, writing test suites      |
+| [Troubleshooting](docs/troubleshooting.md) | Error messages and what to do about them              |
+| [Authoring Guide](AUTHORING.md)            | Writing handouts, slide decks and code assignments    |
+| [STENCIL.md](STENCIL.md)                   | Every package setting, the templates, the build rules |
 
 ## Installation
 
-Install directly from GitHub:
+You need Python 3.10 or newer, `make`, and Docker or Podman with Compose.
 
 ```bash
+python3 -m venv .venv && source .venv/bin/activate
 pip install git+https://github.com/grimwm/stencil.git
 ```
 
-Or add to a `requirements.txt`:
+In a course repository, put the same line in `requirements.txt`, pinned to a release so a
+package built next term matches this one:
 
+```text
+stencil @ git+https://github.com/grimwm/stencil.git@v1.18.0
 ```
-stencil @ git+https://github.com/grimwm/stencil.git
+
+## Quick start
+
+A course folder needs one config file, and one folder per package for your files:
+
+```text
+course/
+  .config.yaml
+  hw1/
+    htdocs/        # what students write; you supply the starter
 ```
+
+Each example below is a complete `.config.yaml` plus a hello page. Then:
+
+```bash
+cd course                # output goes into the folder you run stencil from
+stencil install          # keeps generated files out of git
+stencil gen hw1          # writes hw1/Makefile, hw1/.stencil/ and hw1/qed/
+cd hw1
+make up                  # start the app on http://localhost:8000
+make lint                # run the stack's linter
+make pkg                 # build hw1.zip
+make down
+```
+
+With Podman, add `DC="podman compose"` to the `make` commands.
+
+### PHP
+
+```yaml
+packages:
+  hw1:
+    package_type: zip
+    package_name: hw1.zip
+    services: [web] # add mysql for a database and phpMyAdmin
+    stack: php
+    qed:
+      parts: [p1]
+```
+
+```php
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Hello</title>
+</head>
+<body>
+    <p><?= "Hello from PHP" ?></p>
+</body>
+</html>
+```
+
+Save it as `hw1/htdocs/p1/index.php` and open <http://localhost:8000/p1/>.
+
+### Static HTML and CSS
+
+```yaml
+packages:
+  hw1:
+    package_type: zip
+    package_name: hw1.zip
+    services: [web]
+    stack: static
+    qed:
+      parts: [p1]
+```
+
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Hello</title>
+</head>
+<body>
+  <p>Hello from a static page</p>
+</body>
+</html>
+```
+
+Save it as `hw1/htdocs/p1/index.html` and open <http://localhost:8000/p1/>.
+
+### Node
+
+```yaml
+packages:
+  hw1:
+    package_type: zip
+    package_name: hw1.zip
+    services: [web]
+    stack: node
+    qed:
+      parts: [p1]
+```
+
+```js
+// hw1/htdocs/server.js
+const http = require("node:http");
+
+http
+  .createServer((request, response) => {
+    response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    response.end("<!DOCTYPE html><title>Hello</title><p>Hello from Node</p>");
+  })
+  .listen(process.env.PORT || 3000);
+```
+
+### Python
+
+```yaml
+packages:
+  hw1:
+    package_type: zip
+    package_name: hw1.zip
+    services: [web]
+    stack: python
+    qed:
+      parts: [p1]
+```
+
+```python
+# hw1/htdocs/app.py
+def app(environ, start_response):
+    start_response("200 OK", [("Content-Type", "text/html; charset=utf-8")])
+    return [b"<!DOCTYPE html><title>Hello</title><p>Hello from Python</p>"]
+```
+
+A Flask application named `app` works the same way.
+
+### Custom: your own Dockerfile
+
+```yaml
+packages:
+  hw1:
+    package_type: zip
+    package_name: hw1.zip
+    services: [web]
+    stack: custom
+    stack_settings:
+      dockerfile: Dockerfile # beside .config.yaml
+      lint: "! grep -rn TODO ."
+    qed:
+      parts: [p1]
+```
+
+```dockerfile
+# course/Dockerfile
+FROM docker.io/library/python:3.14-slim
+CMD ["python", "-m", "http.server", "8080", "-d", "/app"]
+```
+
+Save the static example's page as `hw1/htdocs/p1/index.html`. See
+[the custom stack](docs/stacks.md#the-custom-stack) for its settings.
+
+Need something else? A stack is a folder you can [write or extend](docs/stacks.md), or one
+published in a git repository and pinned to a tag.
+
+## Grading with QED
+
+A `qed:` key writes `hw1/qed/`. Upload that folder as the problem's services files, paste
+`grader-instructions.txt` into the container's build instructions, and add each file in
+`tests/` as a test suite, one per part. The default suites only check that each part's page
+loads; point `qed.tests` at your own before grading real work.
+[The QED bundle](docs/qed-bundle.md) walks through each step.
+
+![From authoring an assignment to a graded submission](docs/diagrams/sequence.svg)
+
+## When something goes wrong
+
+A config mistake stops the command, names what is wrong and writes nothing. For a port that
+is taken, a missing compose tool or a bundle that scores oddly, see
+[Troubleshooting](docs/troubleshooting.md).
 
 ## Usage
 
@@ -113,6 +301,10 @@ fragments: # Makefile fragments, included by the generated Makefile
   - src: reports.mk.j2
     dest: .stencil/reports.mk
 ```
+
+A capability you load from `capabilities_dir` with the same `id` as a built-in one (`mysql`,
+`qed-bundle`) replaces it. `documents` cannot be replaced. The web service is not a capability
+you write: it is the package's [stack](docs/stacks.md).
 
 A capability whose rule does not match a package contributes nothing to it: no files, and no
 names in its Makefile. A capability that matches no package in a config is not an error.
@@ -230,6 +422,9 @@ Each key under `packages` is a package ID passed to the CLI.
 | `docs`                    | `[]`               | Markdown files to convert to HTML documents.                                                                                                                                                                        |
 | `slides`                  | `[]`               | Markdown files to convert to HTML slide decks.                                                                                                                                                                      |
 | `services`                | `[]`               | Docker Compose services (`web`, `mysql`).                                                                                                                                                                           |
+| `stack`                   |                    | The web stack: a built-in name, a folder, or a pinned git reference. See [Stacks](docs/stacks.md).                                                                                                                  |
+| `stack_settings`          | `{}`               | Values for the settings that stack declares.                                                                                                                                                                        |
+| `qed`                     |                    | Writes the QED services folder. See [The QED bundle](docs/qed-bundle.md).                                                                                                                                           |
 | `package_sources`         | `[htdocs]` for zip | What `pkg` puts into `package_name`: a glob expands sorted, a directory means every file under it, recursively, anything else is used as written.                                                                   |
 | `package_include_stencil` | `false`            | For a zip of `.` only: put `.stencil/` and `.stencil-manifest.json` into the archive, so the submission builds as it was handed in. Off, both stay out.                                                             |
 | `sql_import`              |                    | SQL import config(s): `{target, database, file}` dict or list                                                                                                                                                       |
@@ -247,28 +442,30 @@ Each key under `packages` is a package ID passed to the CLI.
 
 Templates receive these variables, derived from the package config:
 
-| Variable                  | Description                                         |
-| ------------------------- | --------------------------------------------------- |
-| `package_id`              | The package key                                     |
-| `package_name`            | `package_name` field (may be `None`)                |
-| `package_dir`             | `dir` field or package ID                           |
-| `package_type`            | `package_type` field                                |
-| `package_sources`         | `package_sources` list                              |
-| `has_package_sources`     | `true` for a `doc` package with `package_sources`   |
-| `package_include_stencil` | `package_include_stencil` field (default `false`)   |
-| `package_stem`            | `package_name` without `.pdf`, for `doc` packages   |
-| `docs`                    | `docs` list                                         |
-| `has_docs`                | `true` if `docs` is non-empty                       |
-| `slides`                  | `slides` list                                       |
-| `has_slides`              | `true` if `slides` is non-empty                     |
-| `has_pages`               | `true` if either `docs` or `slides` is non-empty    |
-| `services`                | `services` list                                     |
-| `has_web`                 | `true` if `"web"` in services                       |
-| `has_mysql`               | `true` if `"mysql"` in services                     |
-| `has_services`            | `true` if any services defined                      |
-| `sql_imports`             | Normalized list of `sql_import` dicts               |
-| `template_env`            | Custom variables dict (also merged to top level)    |
-| _(custom)_                | All keys from `template_env` are available directly |
+| Variable                  | Description                                                                                |
+| ------------------------- | ------------------------------------------------------------------------------------------ |
+| `package_id`              | The package key                                                                            |
+| `package_name`            | `package_name` field (may be `None`)                                                       |
+| `package_dir`             | `dir` field or package ID                                                                  |
+| `package_type`            | `package_type` field                                                                       |
+| `package_sources`         | `package_sources` list                                                                     |
+| `has_package_sources`     | `true` for a `doc` package with `package_sources`                                          |
+| `package_include_stencil` | `package_include_stencil` field (default `false`)                                          |
+| `package_stem`            | `package_name` without `.pdf`, for `doc` packages                                          |
+| `docs`                    | `docs` list                                                                                |
+| `has_docs`                | `true` if `docs` is non-empty                                                              |
+| `slides`                  | `slides` list                                                                              |
+| `has_slides`              | `true` if `slides` is non-empty                                                            |
+| `has_pages`               | `true` if either `docs` or `slides` is non-empty                                           |
+| `services`                | `services` list                                                                            |
+| `has_web`                 | `true` if `"web"` in services                                                              |
+| `has_mysql`               | `true` if `"mysql"` in services                                                            |
+| `has_services`            | `true` if any services defined                                                             |
+| `stack`                   | The stack's name, or `None`                                                                |
+| `stack_info`              | What a stack's templates read; see [Stacks](docs/stacks.md#what-a-stack-template-can-read) |
+| `sql_imports`             | Normalized list of `sql_import` dicts                                                      |
+| `template_env`            | Custom variables dict (also merged to top level)                                           |
+| _(custom)_                | All keys from `template_env` are available directly                                        |
 
 ## Use cases
 

@@ -1,0 +1,24 @@
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "${WEB_PORT:-8000}:{{ stack_info.port }}"
+    volumes:
+      - {{ ('../htdocs:' ~ stack_info.settings.app_dir ~ ':z') | tojson }}
+{% if has_mysql %}
+    depends_on:
+      mysql:
+        condition: service_healthy
+{% endif %}
+
+  lint-custom:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    volumes:
+      - ../htdocs:/workspace:ro,z
+    working_dir: /workspace
+    entrypoint: ["sh", "-c", {{ stack_info.lint_command.replace('$', '$$') | tojson }}]
+    restart: "no"

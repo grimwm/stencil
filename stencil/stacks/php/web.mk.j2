@@ -1,0 +1,26 @@
+{% include 'services.mk.j2' %}
+
+.PHONY: lint fix lint-html fix-html lint-php fix-php
+
+fix-html: ## Auto-fix HTML files
+	$(call compose_once,fix-html)
+
+fix-php: ## Auto-fix PHP files
+	$(call compose_once,fix-php)
+
+fix: fix-html fix-php ## Auto-fix HTML{% if has_mysql %}, PHP, and SQL{% else %} and PHP{% endif %} files
+
+lint-html: ## Lint HTML files
+	$(call compose_once,lint-html)
+
+lint-php: ## Lint PHP files
+	$(call compose_once,lint-php)
+
+lint: lint-html lint-php ## Lint HTML{% if has_mysql %}, PHP, and SQL{% else %} and PHP{% endif %} files
+{% if package_type == "zip" %}
+
+# Extra prerequisites on stencil's own `pkg`, which carries the recipe. A rule
+# with no recipe only adds to the prerequisite list, so mysql.mk appends
+# lint-sql the same way without either capability knowing about the other.
+pkg: fix lint
+{% endif %}

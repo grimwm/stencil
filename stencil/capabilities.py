@@ -38,6 +38,7 @@ DERIVED_NAMES = frozenset({
     "has_services",
     "has_package_output_dir",
     "has_pre_build",
+    "stack",
 })
 
 # A ``when`` expression is a question about the context. A name the package did

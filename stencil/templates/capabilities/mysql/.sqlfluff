@@ -1,0 +1,18 @@
+[sqlfluff]
+dialect = mysql
+# LT02: indent, LT09: select targets, AM03/AM04: column order
+# CV06: semicolons (mysqldump /*!...*/ directives)
+# RF05: special chars in identifiers (e.g. team$id)
+# RF06: quoted identifiers (mysqldump backticks)
+# LT01: spacing (mysqldump DEFAULT CHARSET=utf8)
+# LT05: line length (mysqldump INSERT lines)
+exclude_rules = LT02, LT09, AM03, AM04, CV06, RF05, RF06, LT01, LT05
+
+[sqlfluff:rules:capitalisation.keywords]
+capitalisation_policy = upper
+
+[sqlfluff:rules:capitalisation.functions]
+capitalisation_policy = upper
+
+[sqlfluff:rules:capitalisation.types]
+capitalisation_policy = upper
