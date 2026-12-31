@@ -81,10 +81,10 @@ def test_stack_builds_serves_and_lints(tmp_path, monkeypatch, name):
     bundle.pop("x-qed")
     for service in bundle["services"].values():
         service.pop("x-qed", None)
+        # Every bind mount is relabelled, or SELinux hides it from the container.
         service["volumes"] = [
-            v.replace("qed:submission/htdocs", str(htdocs)) + (
-                ":z" if v.startswith("qed:") else ""
-            )
+            v.replace("qed:submission/htdocs", str(htdocs))
+            + (",z" if v.endswith(":ro") else ":z")
             for v in service.get("volumes", [])
         ]
     front, inside = FRONT[name]
