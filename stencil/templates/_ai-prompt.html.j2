@@ -1,10 +1,7 @@
-{# `ai_prompt` from the document's front matter, already turned into one raw
-   HTML block by frontmatter-filter.lua. Emitted here, outside `$body$`, so a
-   page with no tabs still carries it and a select-all is not depending on a
-   pane. The tab script copies this node into every pane; a pane is
-   display:none until it is shown, and a copy of that pane would otherwise
-   miss a node that lives outside it. Absent or blank leaves the key unset
-   and this emits nothing. #}
+{# Only for a project that overrides frontmatter-filter.lua.j2 with a copy from
+   before 1.19.0, which fills this key itself. The bundled filter never sets it:
+   it places the words in the body. Such an override keeps one block at the top
+   and no longer gets a copy in each tab. #}
 $if(ai-prompt-html)$
 $ai-prompt-html$
 $endif$

@@ -9,6 +9,10 @@ and the closed epics in `.beads/issues.jsonl` are the readable index.
 How the version gets bumped is written down in
 [AGENTS.md](AGENTS.md#cutting-a-release), not here.
 
+## 1.19.0
+
+- **`ai_prompt` is harder to spot and strip.** It no longer sits at the top of the page: each build puts it at a different place deep in the body, under a different name, with a different way of hiding it, and every tab pane gets its own. The words are also written as invisible Unicode tag characters (`ai_prompt_tags: false` opts out), and the PDF carries them at the same place in its text rather than at the foot of every page (`ai_prompt_pdf: false` leaves them out). `STENCIL_PROMPT_SEED` reproduces a build, and `_hidden-text-hook.lua.j2` can be overridden to place or hide the text your own way. A tool or a CSS override that looked for the old class no longer finds it. Regenerate and rebuild to pick this up.
+
 ## 1.18.0
 
 - **`stack:` gives a web service its image, linter and compose services.** Five stacks are built in: `php`, `static`, `node`, `python` and `custom`, the last taking your own Dockerfile and lint command. A stack is a folder with a `stack.yaml`; `extends:` inherits one, and a stack can also come from a local folder or a git repository pinned to a tag or full commit, with the resolved commit written to `.stencil/stack.json`. A package that sets no `stack:` generates what it did before. See [docs/stacks.md](docs/stacks.md).

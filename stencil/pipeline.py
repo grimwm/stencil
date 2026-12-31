@@ -611,6 +611,7 @@ def render(
     workdir: Path,
     metadata: dict[str, str] | None = None,
     runtime: str | None = None,
+    env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess:
     """Run the pandoc pipeline over ``source`` in ``workdir``, writing ``output``.
 
@@ -631,6 +632,7 @@ def render(
         f"{Path(workdir).resolve()}:/workspace:z",
         "-w",
         "/workspace",
+        *[part for k, v in (env or {}).items() for part in ("-e", f"{k}={v}")],
         pinned_image(PANDOC_TAG),
         *pandoc_argv(kind),
     ]

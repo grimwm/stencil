@@ -1,0 +1,413 @@
+-- Where `ai_prompt` goes and how it is hidden. Included by
+-- frontmatter-filter.lua, which sets `planted` from the front matter; the
+-- Pandoc function below puts it into the body.
+--
+-- Nothing here may put a fixed name into the page. Class names, hiding rules
+-- and positions all come from the random stream.
+local planted = nil
+
+-- A project overrides _hidden-text-hook.lua.j2 to set these. See STENCIL.md.
+local hook = {}
+{% include '_hidden-text-hook.lua.j2' %}
+
+local function entropy()
+  local file = io.open("/dev/urandom", "rb")
+  if file then
+    local bytes = file:read(16)
+    file:close()
+    if bytes then
+      return bytes
+    end
+  end
+  return tostring(os.time()) .. tostring(os.clock()) .. tostring({})
+end
+
+--- A stream of numbers in 1..limit, the same for the same key.
+local function stream(key)
+  local n = 0
+  return function(limit)
+    n = n + 1
+    local hex = pandoc.utils.sha1(key .. "\0" .. n)
+    return tonumber(hex:sub(1, 8), 16) % limit + 1
+  end
+end
+
+local function word(rand)
+  local letters = "abcdefghijklmnopqrstuvwxyz"
+  local out = {}
+  for i = 1, 5 + rand(5) do
+    local k = rand(letters:len())
+    out[i] = letters:sub(k, k)
+  end
+  return table.concat(out)
+end
+
+-- None of these uses display:none or visibility:hidden, which would drop the
+-- words from a copy of the page. All of them are positioned out of the flow,
+-- take almost no room and paint in a clear colour, which is how
+-- html-to-pdf.js finds a block.
+local HIDING = {
+  { "margin:-1px", "overflow:hidden", "clip:rect(0,0,0,0)" },
+  { "overflow:hidden", "clip-path:inset(50%)" },
+  { "left:-10000px", "overflow:hidden" },
+  { "overflow:hidden", "opacity:0", "pointer-events:none" },
+  { "overflow:hidden", "clip-path:circle(0)" },
+}
+
+--- A colour with no paint in it, written one of several ways.
+local function clear(rand)
+  local r, g, b = rand(256) - 1, rand(256) - 1, rand(256) - 1
+  local forms = {
+    "transparent",
+    string.format("rgba(%d,%d,%d,0)", r, g, b),
+    string.format("#%02x%02x%02x00", r, g, b),
+    string.format("hsla(%d,%d%%,%d%%,0)", r, g % 100, b % 100),
+  }
+  return forms[rand(#forms)]
+end
+
+--- The declarations of one rule. The width and height are equal when the
+--- words belong in the PDF and differ when they do not.
+local function hiding_rule(rand)
+  local parts = {}
+  if hook.hide then
+    local own = hook.hide(rand)
+    if type(own) == "table" then
+      own = table.concat(own, ";")
+    end
+    for declaration in tostring(own or ""):gmatch("[^;]+") do
+      parts[#parts + 1] = declaration
+    end
+  else
+    for _, declaration in ipairs(HIDING[rand(#HIDING)]) do
+      parts[#parts + 1] = declaration
+    end
+  end
+  local short = rand(2)
+  local tall = planted.pdf and short or 3 - short
+  local needed = {
+    "position:absolute", "color:" .. clear(rand), "padding:0", "border:0",
+    "width:" .. short .. "px", "height:" .. tall .. "px",
+    "min-width:0", "min-height:0", "max-width:none", "max-height:none",
+  }
+  if not hook.hide then
+    for i = #needed, 1, -1 do
+      table.insert(parts, rand(#parts + 1), needed[i])
+    end
+  else
+    for _, declaration in ipairs(needed) do
+      parts[#parts + 1] = declaration
+    end
+  end
+  local out = {}
+  for _, part in ipairs(parts) do
+    out[#out + 1] = part:find("!important", 1, true) and part
+      or (part .. "!important")
+  end
+  return table.concat(out, ";")
+end
+
+local ASCII_FOR = {
+  [0x2013] = "-", [0x2014] = "--", [0x2018] = "'", [0x2019] = "'",
+  [0x201C] = '"', [0x201D] = '"', [0x2026] = "...", [0x00A0] = " ",
+}
+
+--- The same words as Unicode tag characters, which draw nothing. The block
+--- holds only ASCII, so a line break becomes a space and anything with no
+--- ASCII form becomes a question mark.
+local function tag_characters(text)
+  local ascii = {}
+  for _, code in utf8.codes(text) do
+    if ASCII_FOR[code] then
+      ascii[#ascii + 1] = ASCII_FOR[code]
+    elseif code == 9 or code == 10 then
+      ascii[#ascii + 1] = " "
+    elseif code >= 32 and code <= 126 then
+      ascii[#ascii + 1] = string.char(code)
+    else
+      ascii[#ascii + 1] = "?"
+    end
+  end
+  return (table.concat(ascii):gsub(".", function(c)
+    return utf8.char(0xE0000 + c:byte())
+  end))
+end
+
+local function markup(text, rand)
+  local body = html_escape(text):gsub("\n", "<br>")
+  if planted.tags then
+    body = body .. tag_characters(text)
+  end
+  if hook.render then
+    return hook.render(body, rand)
+  end
+  local name = word(rand)
+  local element = rand(2) == 1 and "div" or "p"
+  local rule = "<style>." .. name .. "{" .. hiding_rule(rand) .. "}</style>"
+  local block = "<" .. element .. ' class="' .. name .. '" aria-hidden="true">'
+    .. body .. "</" .. element .. ">"
+  if rand(2) == 1 then
+    return block .. "\n" .. rule
+  end
+  return rule .. "\n" .. block
+end
+
+local CONTAINERS = {
+  article = true, aside = true, blockquote = true, details = true, div = true,
+  dl = true, figure = true, footer = true, form = true, header = true,
+  main = true, nav = true, ol = true, pre = true, section = true,
+  summary = true, table = true, tbody = true, td = true, thead = true,
+  tr = true, ul = true,
+}
+
+--- The raw HTML in a block, and the `#id` targets of its links. Read from the
+--- tree rather than by writing the block out: pandoc's writer warns about math
+--- it cannot convert, and a warning fails the build.
+local function raw_html(block)
+  local raw = {}
+  local function keep(el)
+    if el.format:find("html") then
+      raw[#raw + 1] = el.text
+    end
+  end
+  pandoc.walk_block(pandoc.Div({ block }), {
+    RawBlock = keep,
+    RawInline = keep,
+    Link = function(el)
+      if el.target:sub(1, 1) == "#" then
+        raw[#raw + 1] = '<a href="' .. el.target .. '">'
+      end
+    end,
+  })
+  return table.concat(raw, "\n")
+end
+
+--- How many raw HTML containers a block opens, less how many it closes.
+local function raw_depth(block)
+  local html = raw_html(block)
+  html = html:gsub("<!%-%-.-%-%->", "")
+  local depth = 0
+  for slash, name, rest in html:gmatch("<(/?)(%a[%w-]*)([^>]*)>") do
+    if CONTAINERS[name:lower()] and rest:sub(-1) ~= "/" then
+      depth = depth + (slash == "" and 1 or -1)
+    end
+  end
+  return depth
+end
+
+local function weight(block)
+  if block.t == "Div" and block.classes:includes("hidden")
+    and not planted.show_hidden then
+    return 0
+  elseif block.t == "CodeBlock" then
+    return block.text:len()
+  elseif block.t == "RawBlock" then
+    local text = block.text:gsub("<style.-</style>", "")
+      :gsub("<script.-</script>", ""):gsub("<[^>]*>", "")
+    return text:len()
+  end
+  return pandoc.utils.stringify(block):len()
+end
+
+--- The index of the block to insert after, between `first` and `last`: well
+--- past the opening, short of the very end where there is room, and never
+--- inside raw HTML that is still open.
+local function choose(blocks, open, first, last, rand)
+  if hook.place then
+    -- Assigned first: a hook that returns nothing hands tointeger no argument.
+    local chosen = hook.place(blocks, first, last, rand)
+    chosen = chosen and math.tointeger(chosen)
+    if chosen then
+      return math.max(first, math.min(last, chosen))
+    end
+  end
+  local weights, total = {}, 0
+  for i = first, last do
+    weights[i] = weight(blocks[i])
+    total = total + weights[i]
+  end
+  local unweighed = total == 0
+  if unweighed then
+    for i = first, last do
+      weights[i] = 1
+    end
+    total = last - first + 1
+  end
+  -- The 600 is characters, so it does not apply when blocks are being counted.
+  local floor = math.max(total * 0.4, unweighed and 0 or math.min(600, total))
+  local seen, deep, middle = 0, {}, {}
+  for i = first, last do
+    seen = seen + weights[i]
+    -- Not right after a `---`: in a deck that can start a slide of its own.
+    if i > first and open[i] == 0 and seen >= floor
+      and blocks[i].t ~= "HorizontalRule" then
+      deep[#deep + 1] = i
+      if seen <= total * 0.92 then
+        middle[#middle + 1] = i
+      end
+    end
+  end
+  local pool = #middle > 0 and middle or deep
+  if #pool == 0 then
+    while last > first and blocks[last].t == "HorizontalRule" do
+      last = last - 1
+    end
+    return last
+  end
+  return pool[rand(#pool)]
+end
+
+--- The `#id` targets of every nav-tabs list in the body.
+local function tab_ids(blocks)
+  local ids, inside = {}, false
+  for _, block in ipairs(blocks) do
+    local html = raw_html(block)
+    inside = inside or html:find("nav%-tabs") ~= nil
+    if inside then
+      for id in html:gmatch("href%s*=%s*[\"']#([^\"']+)[\"']") do
+        ids[#ids + 1] = id
+      end
+      inside = not html:find("</nav>")
+    end
+  end
+  return ids
+end
+
+--- The level and id of a block that is a heading, in Markdown or raw HTML.
+local function heading(block)
+  if block.t == "Header" then
+    return block.level, block.identifier
+  elseif block.t == "RawBlock" then
+    local level, attributes = block.text:match("^%s*<[hH]([1-6])(%s[^>]*)>")
+    if level then
+      return tonumber(level),
+        attributes:match("%sid%s*=%s*[\"']([^\"']+)[\"']")
+    end
+  end
+end
+
+--- The level of the heading with this id, here or inside a Div.
+local function level_of(blocks, id)
+  for _, block in ipairs(blocks) do
+    local level, found = heading(block)
+    if found == id then
+      return level
+    end
+    if block.t == "Div" then
+      level = level_of(block.content, id)
+      if level then
+        return level
+      end
+    end
+  end
+end
+
+--- The {first, last} ranges in one list of blocks that become tab panes,
+--- mirroring the page script: each linked heading up to the next linked
+--- heading, or the next one of `level` or higher, which the script takes from
+--- the first link in the nav. `wanted` is
+--- the ids still without a pane, and loses those found here.
+local function panes(blocks, wanted, level)
+  local starts, linked = {}, {}
+  for i, block in ipairs(blocks) do
+    local _, found = heading(block)
+    if found and wanted[found] then
+      wanted[found] = nil
+      starts[#starts + 1] = i
+      linked[i] = true
+    end
+  end
+  if #starts == 0 then
+    return {}
+  end
+  level = level or heading(blocks[starts[1]])
+  local ranges = {}
+  for _, first in ipairs(starts) do
+    local last = first
+    while blocks[last + 1] and not linked[last + 1] do
+      local next_level = heading(blocks[last + 1])
+      if next_level and next_level <= level then
+        break
+      end
+      last = last + 1
+    end
+    ranges[#ranges + 1] = { first, last }
+  end
+  return ranges
+end
+
+--- Puts one copy of the words into each range of `blocks`.
+local function plant(blocks, ranges, rand)
+  local open, depth = {}, 0
+  for i, block in ipairs(blocks) do
+    depth = math.max(0, depth + raw_depth(block))
+    open[i] = depth
+  end
+  local spots = {}
+  for _, range in ipairs(ranges) do
+    spots[#spots + 1] = #blocks == 0 and 0
+      or choose(blocks, open, range[1], range[2], rand)
+  end
+  table.sort(spots, function(a, b)
+    return a > b
+  end)
+  for _, spot in ipairs(spots) do
+    blocks:insert(spot + 1, pandoc.RawBlock("html", markup(planted.text, rand)))
+  end
+end
+
+--- Fills the tab panes found in `blocks` and in the Divs inside it, and says
+--- how many. A hidden Div the build is about to drop is not looked into.
+local function plant_panes(blocks, wanted, level, rand)
+  local ranges = panes(blocks, wanted, level)
+  local count = #ranges
+  for i, block in ipairs(blocks) do
+    if block.t == "Div"
+      and (planted.show_hidden or not block.classes:includes("hidden")) then
+      local content = block.content
+      local found = plant_panes(content, wanted, level, rand)
+      if found > 0 then
+        block.content = content
+        blocks[i] = block
+        count = count + found
+      end
+    end
+  end
+  -- Last, so the insertions cannot move a Div before it is visited.
+  if #ranges > 0 then
+    plant(blocks, ranges, rand)
+  end
+  return count
+end
+
+function Pandoc(doc)
+  if not planted then
+    return nil
+  end
+  local seed = os.getenv("STENCIL_PROMPT_SEED")
+  local source = PANDOC_STATE.input_files[1] or ""
+  local key = ((seed and seed ~= "") and seed or entropy())
+    .. "\0" .. pandoc.path.filename(source) .. "\0" .. planted.text
+  local rand = stream(key)
+
+  local blocks = doc.blocks
+  local wanted, tabs = {}, 0
+  local ids = tab_ids(blocks)
+  for _, id in ipairs(ids) do
+    if not wanted[id] then
+      wanted[id] = true
+      tabs = tabs + 1
+    end
+  end
+  local filled = tabs > 0
+    and plant_panes(blocks, wanted, level_of(blocks, ids[1]), rand) or 0
+  if filled == 0 then
+    plant(blocks, { { 1, #blocks } }, rand)
+  elseif filled < tabs then
+    -- stderr, not a pandoc warning, which would fail the build.
+    io.stderr:write("note: " .. (tabs - filled)
+      .. " tab(s) have no heading to carry `ai_prompt`\n")
+  end
+  doc.blocks = blocks
+  return doc
+end

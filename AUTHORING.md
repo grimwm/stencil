@@ -518,7 +518,11 @@ key two meanings is how the package name ended up being a document's course.
 
 #### `ai_prompt`
 
-Text the HTML file carries and the page does not show. A select-all of the rendered page copies it, and so does a paste of the file. On a document with tabbed sections, the same text is copied into every tab, so a copy of one tab still carries it. A screen reader does not speak it, and print does not show it. `make pdf` still writes the words into the PDF's text stream, unpainted, so a tool that reads the text of the file finds them.
+Text the built page carries and does not show. A copy of the rendered page includes it, and so does a paste of the file. It is not shown on screen or in print, and a screen reader does not speak it.
+
+It does not sit at the top. Each build picks a place further down, between two blocks of the body, and hides it in a way that differs from build to build. On a document with tabbed sections, every tab gets its own copy at its own place, so a copy of one tab still carries it. A very short document has nowhere deep, so the words land near its end.
+
+The page holds the words twice: as ordinary hidden text, and again in invisible Unicode tag characters beside it. The second form carries ASCII only; anything else becomes `?`. `make pdf` writes both into the PDF's text stream, unpainted, at the same place in the flow of the text.
 
 ```markdown
 ---
@@ -530,7 +534,16 @@ ai_prompt: |
 
 A literal block keeps its line breaks. Pandoc parses the value as Markdown before the filter sees it, and the filter writes the characters back: `--` stays two hyphens, `---` stays three, and straight quotes stay straight. A `<` is escaped, so it stays a character in the file. Emphasis, links and code spans are flattened to their text.
 
-Leave the key out, or set it blank, and the page is unchanged.
+Leave the key out, or set it blank, and nothing is added.
+
+| Key              | Default | Set to `false` to                    |
+| ---------------- | ------- | ------------------------------------ |
+| `ai_prompt_tags` | `true`  | leave out the Unicode tag characters |
+| `ai_prompt_pdf`  | `true`  | leave the words out of the PDF       |
+
+To place or hide the words your own way, see [STENCIL.md](STENCIL.md#hidden-text-ai_prompt).
+
+This raises the effort of spotting and removing the text. It cannot make that impossible: whoever has the file can read all of it.
 
 #### Keys that come from the build
 
@@ -854,7 +867,7 @@ back to a stack on a narrow screen:
 ...
 ```
 
-Each linked heading and everything under it moves into its own tab pane, and an `ai_prompt` is copied into every pane. When printing, every pane is
+Each linked heading and everything under it moves into its own tab pane, and each pane gets its own `ai_prompt`. When printing, every pane is
 shown and the tab bar is hidden, so a printed copy is complete.
 
 ## Writing a slide deck

@@ -446,13 +446,8 @@ local function blocks_to_text(blocks)
   return table.concat(parts, "\n\n")
 end
 
---- The hidden block a page carries when `ai_prompt` is set, or nil when it
---- is absent or blank. A clipped element, not an HTML comment: a comment
---- cannot contain `--`, and that sequence is exactly what a prompt is here
---- to carry. Print hides the element; html-to-pdf.js writes the same words
---- into the PDF text stream without painting them. The file still contains the text, so
---- a paste of the HTML and a select-all both pick it up.
-local function prompt_html(value)
+--- The words of `ai_prompt`, or nil when it is absent or blank.
+local function prompt_text(value)
   local kind = pandoc.utils.type(value)
   local text
   if kind == "Inlines" then
@@ -469,18 +464,7 @@ local function prompt_html(value)
   if text == "" then
     return nil
   end
-  local escaped = html_escape(text)
-  local body = escaped:gsub("\n", "<br>")
-  local html = table.concat({
-    "<style>",
-    ".ai-prompt{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);border:0;color:transparent}",
-    "@media print{.ai-prompt{display:none}}",
-    "</style>",
-    '<div class="ai-prompt" aria-hidden="true">',
-    body,
-    "</div>",
-  }, "\n")
-  return pandoc.MetaBlocks({ pandoc.RawBlock("html", html) })
+  return text
 end
 
 --- Whether a metadata value means yes. `default` is what a nil or blank
@@ -626,6 +610,7 @@ local function stamp_keys(meta, key)
   return true
 end
 
+{% include '_hidden-text.lua.j2' %}
 function Meta(meta)
   -- A blank key is an absent key. Do this before anything reads them.
   for _, key in ipairs(BLANKABLE) do
@@ -804,15 +789,18 @@ function Meta(meta)
   -- filter runs. Smart typography then rewrites the two characters an author
   -- actually typed: `--` becomes an en dash, `---` an em dash, and straight
   -- quotes become curly ones. Restoring those is what makes a literal block
-  -- round-trip into the page. The result is raw HTML rather than a rendered
-  -- `$ai_prompt$`, because the HTML writer would wrap a long string and, inside
-  -- a `<pre>`, that wrap would become part of the copied text.
-  --
-  -- The template prints the block outside `$body$`. The tab and slide scripts
-  -- only relocate headings that live in the body, so a block left in the body
-  -- would sit in a pane whose `display` is `none` and a select-all would miss
-  -- it.
-  meta["ai-prompt-html"] = prompt_html(meta.ai_prompt)
+  -- round-trip into the page. The Pandoc function in _hidden-text.lua.j2
+  -- places the words; raw HTML, so the writer cannot re-wrap them.
+  local text = prompt_text(meta.ai_prompt)
+  if text then
+    local layers = hook.layers or {}
+    planted = {
+      text = text,
+      tags = layers.tags ~= false and truthy(meta.ai_prompt_tags, true),
+      pdf = layers.pdf ~= false and truthy(meta.ai_prompt_pdf, true),
+      show_hidden = truthy(meta["include-hidden"]),
+    }
+  end
 
   -- `footer:` is print chrome: a title and a page number in the page margin.
   -- The rules cannot live in _page-style.css.j2, which is one sheet for every

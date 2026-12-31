@@ -1178,53 +1178,322 @@ function showText(font, line) {
   return `<${parts.join("")}> Tj`;
 }
 
-// The words of `prompt` on every page, in the text stream and not on the
-// paper. Chromium drops text it does not paint, which is why the print
-// stylesheet's display:none never reaches a reader of the file. Rendering
-// mode 3 is the PDF operator for "do not paint this text"; the Tj is still
-// there, so an extractor finds it. /Artifact keeps it out of the structure
-// tree a screen reader walks.
-async function appendInvisiblePrompt(pdf, prompt) {
-  const text = (prompt || "").replace(/\s+$/g, "").replace(/^\s+/g, "");
-  if (!text) return 0;
-  const font = await pdf.embedFont(StandardFonts.Helvetica);
-  const context = pdf.context;
-  const fontName = PDFName.of("StnPrompt");
-  let written = 0;
+// The colour of the marker glyph that holds a hidden block's place on the
+// page, taken out of the file again. A page that sets this colour for its own
+// text gets the next one down that it does not use.
+const SPOT_RGB = [254, 253, 252];
 
-  for (const page of pdf.getPages()) {
-    let resources = page.node.get(PDFName.of("Resources"));
-    if (!resources) {
-      resources = context.obj({});
-      page.node.set(PDFName.of("Resources"), resources);
+// Takes each hidden block out of the page before anything reads its text, and
+// leaves a one-glyph marker where it stood in the reading order. A block has no
+// fixed name or place, so it is known by its shape: hidden from screen readers,
+// out of the flow, a pixel or two in size, painted clear, with the rule for its
+// one class right beside it. An author's own hidden element lacks the last.
+async function takeHiddenText(page) {
+  await page.emulateMediaType("print");
+  const found = await page.evaluate((preferred) => {
+    const used = new Set();
+    for (const el of document.querySelectorAll("*")) {
+      const style = getComputedStyle(el);
+      used.add(style.color).add(style.fill);
     }
-    resources = context.lookup(resources);
+    const rgb = preferred.slice();
+    while (used.has(`rgb(${rgb.join(", ")})`)) rgb[2] -= 1;
+    const blocks = Array.from(
+      document.querySelectorAll('[aria-hidden="true"]')
+    ).filter((el) => {
+      const style = getComputedStyle(el);
+      const ruled = [el.previousElementSibling, el.nextElementSibling].some(
+        (beside) =>
+          beside !== null &&
+          beside.tagName === "STYLE" &&
+          beside.textContent.trimStart().startsWith(`.${el.className}{`)
+      );
+      return (
+        ruled &&
+        style.position === "absolute" &&
+        /^rgba\(.*, 0\)$/.test(style.color) &&
+        parseFloat(style.width) <= 2 &&
+        parseFloat(style.height) <= 2 &&
+        el.textContent.trim()
+      );
+    });
+    const texts = [];
+    // Only text Chromium draws into the page's own content stream can hold a
+    // marker: nothing invisible, collapsed, clipped or composited apart.
+    const drawn = (host) => {
+      if (
+        !host.checkVisibility({
+          opacityProperty: true,
+          visibilityProperty: true,
+          contentVisibilityAuto: true,
+        })
+      ) {
+        return false;
+      }
+      for (let el = host; el && el !== document.body; el = el.parentElement) {
+        const s = getComputedStyle(el);
+        const tiny =
+          s.overflow !== "visible" &&
+          s.display !== "inline" &&
+          (el.clientWidth <= 2 || el.clientHeight <= 2);
+        if (
+          tiny ||
+          Number(s.opacity) < 1 ||
+          s.filter !== "none" ||
+          s.mixBlendMode !== "normal" ||
+          s.clipPath !== "none" ||
+          s.clip !== "auto"
+        ) {
+          return false;
+        }
+      }
+      return true;
+    };
+    const usable = (node) => {
+      const host = node.parentElement;
+      return (
+        node.textContent.trim() &&
+        // Not a link, table or code block: the marker's full stop would be
+        // read as part of what those record about their own text.
+        !host.closest(
+          "style, script, svg, math, a, table, pre, [aria-hidden='true']"
+        ) &&
+        host.getClientRects().length > 0 &&
+        drawn(host)
+      );
+    };
+    for (const block of blocks) {
+      const parts = [];
+      const walk = (n) => {
+        for (const child of n.childNodes) {
+          if (child.nodeType === Node.TEXT_NODE) parts.push(child.textContent);
+          else if (child.nodeName === "BR") parts.push("\n");
+          else walk(child);
+        }
+      };
+      walk(block);
+      const size = getComputedStyle(block);
+      if (size.width !== size.height) {
+        block.remove();
+        continue;
+      }
+      const all = parts.join("");
+      texts.push({
+        text: all.replace(/[\u{E0000}-\u{E007F}]/gu, "").trim(),
+        tags: all.replace(/[^\u{E0000}-\u{E007F}]/gu, ""),
+      });
+      const marker = document.createElement("span");
+      marker.textContent = ".";
+      marker.setAttribute("aria-hidden", "true");
+      marker.style.cssText =
+        "display:inline-block!important;width:0!important;font-size:1px!important;" +
+        "line-height:0!important;white-space:nowrap!important;" +
+        `color:rgb(${rgb.join(",")})!important`;
+      const walker = document.createTreeWalker(
+        document.body,
+        NodeFilter.SHOW_TEXT
+      );
+      walker.currentNode = block;
+      let next = walker.nextNode();
+      while (next && (block.contains(next) || !usable(next))) {
+        next = walker.nextNode();
+      }
+      if (next) {
+        next.parentNode.insertBefore(marker, next);
+      } else {
+        walker.currentNode = block;
+        let previous = walker.previousNode();
+        while (previous && !usable(previous)) previous = walker.previousNode();
+        if (previous) previous.parentNode.appendChild(marker);
+        else block.parentNode.insertBefore(marker, block);
+      }
+      block.remove();
+    }
+    return { texts, spot: rgb };
+  }, SPOT_RGB);
+  await page.emulateMediaType(null);
+  return found;
+}
+
+// A font whose codes 0x20-0x7E read back as the Unicode tag characters.
+function tagFont(context) {
+  const ranges = "<20> <7E> <DB40DC20>";
+  const cmap =
+    "/CIDInit /ProcSet findresource begin 12 dict begin begincmap " +
+    "/CMapName /Adobe-Identity-UCS def /CMapType 2 def " +
+    "1 begincodespacerange <00> <FF> endcodespacerange " +
+    `1 beginbfrange ${ranges} endbfrange ` +
+    "endcmap CMapName currentdict /CMap defineresource pop end end";
+  return context.register(
+    context.obj({
+      Type: "Font",
+      Subtype: "Type1",
+      BaseFont: "Helvetica",
+      Encoding: "WinAnsiEncoding",
+      ToUnicode: context.register(context.stream(cmap)),
+    })
+  );
+}
+
+// Puts each block's words, unpainted, where its marker glyph was drawn, so a
+// tool that reads the text of the file meets them in the flow of the page.
+// Chromium drops text it does not paint, which is why they are added here.
+// Rendering mode 3 is the PDF operator for "do not paint this text", and
+// /Artifact keeps it out of the structure tree a screen reader walks.
+async function writeHiddenText(pdf, { texts: hidden, spot }) {
+  if (!hidden.length) return 0;
+  const context = pdf.context;
+  const font = await pdf.embedFont(StandardFonts.Helvetica);
+  const suffix = Math.floor(Math.random() * 90000) + 10000;
+  const textName = `F${suffix}`;
+  const tagName = `F${suffix + 1}`;
+  const tags = tagFont(context);
+  // Skia writes the stroke and fill colours on one line:
+  // ".9961 .9922 .9882 RG .9961 .9922 .9882 rg". A page may use the colour
+  // too, so the marker is also known by being one glyph drawn while that
+  // colour is still the fill.
+  const fill = /([\d.]+) ([\d.]+) ([\d.]+) (?:rg|scn|sc)\b/g;
+  const isSpot = (match) =>
+    spot.every((v, i) => Math.abs(Number(match[i + 1]) - v / 255) < 0.001);
+  const isMarker = (block) =>
+    (block.match(/\b(?:Tj|TJ)\b/g) || []).length === 1 &&
+    /<[0-9A-Fa-f]{2,4}> Tj/.test(block);
+  let written = 0;
+  const textOps = (item, size) => {
+    const ops = [];
+    item.text.split("\n").forEach((text, i) => {
+      if (i > 0) ops.push(`0 ${-1.2 * size} Td`);
+      ops.push(showText(font, text));
+    });
+    const codes = Array.from(item.tags)
+      .map((ch) => ch.codePointAt(0) - 0xe0000)
+      .filter((code) => code >= 0x20 && code <= 0x7e);
+    if (codes.length) {
+      ops.push(`0 ${-1.2 * size} Td`, `/${tagName} ${size} Tf`);
+      ops.push(`<${codes.map((c) => c.toString(16)).join("")}> Tj`);
+      ops.push(`/${textName} ${size} Tf`);
+    }
+    return ops;
+  };
+  const addFonts = (page) => {
+    const resources = context.lookup(page.node.get(PDFName.of("Resources")));
     let fonts = resources.get(PDFName.of("Font"));
     if (!fonts) {
       fonts = context.obj({});
       resources.set(PDFName.of("Font"), fonts);
     }
     fonts = context.lookup(fonts);
-    fonts.set(fontName, font.ref);
+    fonts.set(PDFName.of(textName), font.ref);
+    fonts.set(PDFName.of(tagName), tags);
+  };
 
-    const ops = ["/Artifact BMC", "BT", "/StnPrompt 12 Tf", "3 Tr", "36 28 Td"];
-    text.split("\n").forEach((line, i) => {
-      if (i > 0) ops.push("0 -14 Td");
-      ops.push(showText(font, line));
-    });
-    ops.push("ET", "EMC");
-    const stream = context.register(context.stream(ops.join("\n") + "\n"));
-
+  for (const page of pdf.getPages()) {
     const contents = page.node.Contents();
-    const resolved = contents ? context.lookup(contents) : null;
-    if (resolved instanceof PDFArray) {
-      resolved.push(stream);
-    } else if (contents) {
-      page.node.set(PDFName.of("Contents"), context.obj([contents, stream]));
-    } else {
-      page.node.set(PDFName.of("Contents"), stream);
+    if (!contents) continue;
+    const resolved = context.lookup(contents);
+    const streams =
+      resolved instanceof PDFArray
+        ? resolved.asArray().map((ref) => context.lookup(ref))
+        : [resolved];
+    const lines = streams
+      .map((stream) =>
+        Buffer.from(
+          stream instanceof PDFRawStream
+            ? decodePDFRawStream(stream).decode()
+            : stream.getUnencodedContents()
+        ).toString("latin1")
+      )
+      .join("\n")
+      .split("\n");
+
+    const out = [];
+    let depth = 0;
+    let armed = false;
+    let marker = null;
+    let waiting = [];
+    let changed = false;
+    for (const line of lines) {
+      // The last colour set wins, and Q or a gray or CMYK fill ends it.
+      const colours = [...line.matchAll(fill)];
+      if (colours.length) armed = isSpot(colours[colours.length - 1]);
+      else if (/(?:^|\s)(?:Q|g|k)(?:\s|$)/.test(line)) armed = false;
+      if (armed && marker === null && /^\s*BT\b/.test(line)) marker = [];
+      if (marker !== null) {
+        marker.push(line);
+        if (!/\bET\s*$/.test(line)) continue;
+        const block = marker.join("\n");
+        marker = null;
+        const item = isMarker(block) ? hidden[written] : null;
+        if (item) armed = false;
+        if (!item) {
+          out.push(block);
+          continue;
+        }
+        written += 1;
+        changed = true;
+        const position =
+          block.match(/(?:-?[\d.]+ ){6}Tm|(?:-?[\d.]+ ){2}Td/g) || [];
+        const size = Number((/([\d.]+) Tf/.exec(block) || [])[1]) || 1;
+        const ops = [
+          "/Artifact BMC",
+          "q",
+          "BT",
+          `/${textName} ${size} Tf`,
+          "3 Tr",
+          ...position,
+        ];
+        ops.push(...textOps(item, size));
+        ops.push("ET", "Q", "EMC");
+        // An artifact inside tagged content is not allowed, so inside a
+        // marked sequence the words wait for it to close.
+        if (depth === 0) out.push(ops.join("\n"));
+        else waiting.push(ops.join("\n"));
+        continue;
+      }
+      out.push(line);
+      depth += (line.match(/\b(?:BDC|BMC)\b/g) || []).length;
+      depth -= (line.match(/\bEMC\b/g) || []).length;
+      if (depth <= 0 && waiting.length) {
+        out.push(...waiting);
+        waiting = [];
+      }
     }
-    written += 1;
+    if (!changed) continue;
+    out.push(...waiting);
+
+    addFonts(page);
+    page.node.set(
+      PDFName.of("Contents"),
+      context.register(context.stream(Buffer.from(out.join("\n"), "latin1")))
+    );
+  }
+  if (written < hidden.length) {
+    console.error(
+      `note: ${hidden.length - written} hidden block(s) went to the end of ` +
+        "the last page instead of their place in the text"
+    );
+    const pages = pdf.getPages();
+    const page = pages[pages.length - 1];
+    for (const item of hidden.slice(written)) {
+      const ops = [
+        "/Artifact BMC",
+        "q",
+        "BT",
+        `/${textName} 1 Tf`,
+        "3 Tr",
+        "36 28 Td",
+        ...textOps(item, 1),
+        "ET",
+        "Q",
+        "EMC",
+      ];
+      addFonts(page);
+      // addContentStream keeps /Contents an array of references. Contents()
+      // hands back the stream itself, which may not sit in an array.
+      page.node.addContentStream(
+        context.register(context.stream(ops.join("\n") + "\n"))
+      );
+    }
   }
   return written;
 }
@@ -1245,16 +1514,18 @@ async function markPageArtifacts(pdf) {
     // Contents is one stream or an array of them; both are legal and Chromium
     // emits one. Resolved through the context because either can be a
     // reference.
-    const resolved = context.lookup(contents);
-    const streams =
-      resolved instanceof PDFArray
-        ? resolved.asArray().map((ref) => context.lookup(ref))
-        : [resolved];
+    // The references are kept as well: a stream may not sit in an array or a
+    // page dictionary directly, so an unchanged one goes back by reference.
+    const entry = page.node.get(PDFName.of("Contents"));
+    const listed = context.lookup(entry);
+    const refs = listed instanceof PDFArray ? listed.asArray() : [entry];
 
     const rewritten = [];
-    for (const stream of streams) {
+    let changed = false;
+    for (const ref of refs) {
+      const stream = context.lookup(ref);
       if (!(stream instanceof PDFRawStream)) {
-        rewritten.push(stream);
+        rewritten.push(ref);
         continue;
       }
       // decodePDFRawStream, not getContentsString. The latter exists and
@@ -1267,7 +1538,7 @@ async function markPageArtifacts(pdf) {
       );
       const after = markArtifacts(before, tagged);
       if (after === before) {
-        rewritten.push(stream);
+        rewritten.push(ref);
         continue;
       }
       // A fresh uncompressed stream rather than an edit in place: a
@@ -1275,9 +1546,10 @@ async function markPageArtifacts(pdf) {
       // without those would leave a stream that no reader can parse.
       rewritten.push(context.register(context.stream(after)));
       wrapped += 1;
+      changed = true;
     }
 
-    if (wrapped) {
+    if (changed) {
       page.node.set(
         PDFName.of("Contents"),
         rewritten.length === 1
@@ -1327,7 +1599,7 @@ async function addPdfUaStructure(path, page) {
   const links = describeLinkAnnotations(pdf, page.links || []);
   const unicodes = repairToUnicode(pdf);
   const cells = tagEmptyTableCells(pdf, page.tables || []);
-  await appendInvisiblePrompt(pdf, page.prompt);
+  await writeHiddenText(pdf, page.hidden);
   const artifacts = await markPageArtifacts(pdf);
 
   const xmp = context.stream(xmpFor(pdf.getTitle()), {
@@ -1417,6 +1689,9 @@ async function main() {
     // Before printing, and fatal: a box in a handed-out PDF is not something
     // to warn about and continue past. Same call --fail-if-warnings makes on
     // a mistyped citation key.
+    // First, so that nothing below reads or measures the hidden words.
+    const hidden = await takeHiddenText(page);
+
     const undrawable = await undrawableCharacters(page);
     if (undrawable.length) {
       const listed = undrawable
@@ -1433,23 +1708,6 @@ async function main() {
 
     const domLinks = await collectLinkText(page);
     const domTables = await collectTableCells(page);
-    // textContent drops the break a <br> is, and innerText of a clipped node
-    // is not reliable. Walk the nodes so the PDF gets the lines the author wrote.
-    const prompt = await page.evaluate(() => {
-      const node = document.querySelector(".ai-prompt");
-      if (!node) return "";
-      const parts = [];
-      const walk = (n) => {
-        for (const child of n.childNodes) {
-          if (child.nodeType === Node.TEXT_NODE) parts.push(child.textContent);
-          else if (child.nodeName === "BR") parts.push("\n");
-          else walk(child);
-        }
-      };
-      walk(node);
-      return parts.join("").trim();
-    });
-
     await page.pdf({
       path: outputPath,
       // The @page rules in _page-style.css.j2 and _slide-style.css.j2 are the
@@ -1469,7 +1727,7 @@ async function main() {
       tagged: true,
     });
 
-    return { links: domLinks, tables: domTables, prompt };
+    return { links: domLinks, tables: domTables, hidden };
   } finally {
     await browser.close();
   }

@@ -672,6 +672,7 @@ def render(doc_package):
         text: str | None = None,
         metadata: dict[str, str] | None = None,
         output: str | None = None,
+        env: dict[str, str] | None = None,
     ):
         install_fixtures(doc_package)
         if text is not None:
@@ -679,7 +680,7 @@ def render(doc_package):
 
         output = output or f"{Path(source).stem}.html"
         result = pipeline.render(
-            kind, source, output, workdir=doc_package, metadata=metadata
+            kind, source, output, workdir=doc_package, metadata=metadata, env=env
         )
         return result, doc_package / output
 
