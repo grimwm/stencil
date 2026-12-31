@@ -10,7 +10,6 @@ settings:
   dockerfile: Dockerfile
   lint: ""
   app_dir: /app
-  port: 8080
 remove:
   - .stencil/lint-html.Dockerfile
   - .stencil/lint-html.sh

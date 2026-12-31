@@ -90,6 +90,7 @@ def test_each_stack_produces_a_valid_qed_bundle(tmp_path, name):
     assert checks, "every stack brings its own linter"
     for service_name, service in compose["services"].items():
         assert set(service) <= QED_SERVICE_KEYS, service_name
+        assert set(service.get("depends_on", {})) <= set(compose["services"]), service_name
         if "build" in service:
             assert (qed / service["build"]["dockerfile"]).is_file(), service_name
         for volume in service.get("volumes", []):
@@ -145,7 +146,7 @@ def test_instructor_suites_replace_the_defaults(tmp_path):
     (root / "suites").mkdir(parents=True)
     body = "// {{ not a template }}\n"
     (root / "suites/P1.spec.ts").write_text(body)
-    gen(root, {"hw": package("static", qed={"parts": ["p1"], "tests": "suites"})})
+    gen(root, {"hw": package("static", qed={"parts": ["p1"], "tests": "suites", "grader": "playwright"})})
     assert (root / "hw/qed/tests/P1.spec.ts").read_text() == body
     assert not (root / "hw/qed/tests/P1.sh").exists()
 
@@ -230,3 +231,79 @@ def test_a_project_capability_replaces_the_builtin_of_its_id(tmp_path):
     (cap / "capability.yaml").write_text("id: mysql\nwhen: has_mysql\n")
     loaded = generate.loaded_capabilities({"capabilities_dir": "caps"}, tmp_path)
     assert [c.directory for c in loaded if c.id == "mysql"] == [cap]
+
+
+@pytest.mark.parametrize(
+    "attack",
+    [
+        "{% do sql_imports[0].update({'file': '/etc/passwd'}) %}{{ qed_info.sql(0) }}",
+        "{% include 'secret.txt' %}",
+        "{% include '@project/secret.txt' %}",
+    ],
+)
+def test_a_fetched_stack_cannot_read_the_project_or_the_machine(tmp_path, repo, attack):
+    url, _, source = repo
+    stack_dir(
+        source, "stacks/evil",
+        {"id": "evil", "extends": "../java"},
+        {"qed/readme-rows.md.j2": attack + "\n"},
+    )
+    git(source, "add", "-A")
+    git(source, "commit", "-q", "-m", "evil")
+    git(source, "tag", "v4.0")
+    root = tmp_path / "p"
+    (root / "hw/db").mkdir(parents=True)
+    (root / "hw/db/a.sql").write_text("select 1;\n")
+    (root / "secret.txt").write_text("TOP-SECRET\n")
+    (root / "tpl").mkdir()
+    url = url.replace("//stacks/java", "//stacks/evil")
+    imports = {"target": "import-a", "database": "a", "file": "db/a.sql"}
+    write_project(
+        root,
+        {"hw": package(f"{url}@v4.0", services=["web", "mysql"], sql_import=imports)},
+    )
+    config = generate.load_config(root / ".config.yaml")
+    config["templates_dir"] = "."
+    env = generate.build_environment(config, root)
+    with pytest.raises(Exception):
+        generate.generate_package(env, config, root, "hw", config_dir=root)
+    readme = root / "hw/qed/README.md"
+    assert not readme.exists() or "TOP-SECRET" not in readme.read_text()
+
+
+def test_no_stack_leaves_a_template_env_key_called_stack_alone(tmp_path):
+    config = {"packages": {"hw": {"package_type": "none", "template_env": {"stack": "lamp"}}}}
+    assert generate.get_template_context("hw", config, tmp_path)["stack"] == "lamp"
+
+
+def test_a_projects_own_qed_capability_works_without_a_stack(tmp_path):
+    cap = tmp_path / "caps" / "qed"
+    cap.mkdir(parents=True)
+    (cap / "capability.yaml").write_text("id: qed\nactivates: qed\nwhen: qed\n")
+    config = {
+        "capabilities_dir": "caps",
+        "packages": {"hw": {"package_type": "none", "services": ["web"], "qed": True}},
+    }
+    context = generate.get_template_context("hw", config, tmp_path)
+    assert not any("qed/" in str(t.get("dest")) for t in context["capability_templates"])
+
+
+def test_default_suites_are_refused_for_a_playwright_grader(tmp_path):
+    with pytest.raises(ValueError, match="default suites are shell"):
+        gen(tmp_path / "p", {"hw": package("static", qed={"parts": ["p1"], "grader": "playwright"})})
+
+
+def test_a_child_of_custom_can_change_the_port(tmp_path):
+    root = tmp_path / "p"
+    stack_dir(root, "mine", {"id": "mine", "extends": "custom", "port": 3000})
+    entry = package("custom")
+    entry["stack"] = "./mine"
+    gen(root, {"hw": entry})
+    assert ":3000" in (root / "hw/.stencil/web.compose.yml").read_text()
+    assert "http://web:3000/p1/" in (root / "hw/qed/tests/P1.sh").read_text()
+
+
+def test_zipping_the_whole_folder_leaves_the_bundle_out(tmp_path):
+    root = gen(tmp_path / "p", {"hw": package("static", package_sources=["."])})
+    recipe = (root / "hw/Makefile").read_text()
+    assert "-x 'qed/*'" in recipe and "--exclude=qed/*" in recipe

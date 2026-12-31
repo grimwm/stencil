@@ -14,6 +14,7 @@ Usage:
 """
 
 import argparse
+import copy
 import fnmatch
 import hashlib
 import json
@@ -28,6 +29,7 @@ from typing import NoReturn
 
 import yaml
 from jinja2 import (
+    BaseLoader,
     ChoiceLoader,
     Environment,
     FileSystemLoader,
@@ -37,7 +39,7 @@ from jinja2 import (
     nodes,
 )
 from jinja2.exceptions import TemplateNotFound
-from jinja2.sandbox import SandboxedEnvironment
+from jinja2.sandbox import ImmutableSandboxedEnvironment
 
 from . import __version__, assets, pipeline, stacks, update_check
 from .capabilities import (
@@ -49,7 +51,7 @@ from .capabilities import (
     render_context,
     when_matches,
 )
-from .stack_context import QedInfo, stack_info
+from .stack_context import QedInfo, stack_info, suites
 
 # Script directory
 SCRIPT_DIR = Path(__file__).parent
@@ -1254,10 +1256,12 @@ def apply_capabilities(
         context.setdefault(key, value)
 
     stack = None
-    context["stack"] = None
-    context["stack_info"] = None
-    context["qed_info"] = None
     if package is not None and package.get("stack") is not None:
+        if "stack" in derived_keys or "stack" in context:
+            raise ValueError(
+                "stack: is set, and template_env also sets `stack`. Rename the "
+                "template_env key."
+            )
         stack = stacks.resolve(package["stack"], config_dir)
         if any(cap.id == "web" for cap in loaded):
             raise ValueError(
@@ -1274,6 +1278,19 @@ def apply_capabilities(
             fragments=stack.fragments,
         )
         loaded.append(web)
+
+    # A package without a stack keeps whatever its template_env called these.
+    for name in ("stack", "stack_info", "qed_info"):
+        context.setdefault(name, None)
+    if (
+        package is not None
+        and package.get("qed") is not None
+        and stack is None
+        and not any(cap.activates == "qed" and cap.id != "qed-bundle" for cap in loaded)
+    ):
+        raise ValueError(
+            "qed: the bundle needs a stack: (a database-only package may name any)"
+        )
 
     matched = matching(loaded, context)
     definitions: list[dict] = []
@@ -1354,8 +1371,6 @@ def qed_definitions(
     """The bundle files that depend on the package: stack pieces and suites."""
     if not (context.get("has_web") or context.get("has_mysql")):
         raise ValueError("qed: needs a web or mysql service")
-    if context.get("has_web") and stack is None:
-        raise ValueError("qed: a package with a web service needs a stack:")
     info = QedInfo(
         str(context.get("package_id")), package or {}, context, package_root
     )
@@ -1375,7 +1390,7 @@ def qed_definitions(
             "qed: the default suites browse a web service. Set qed.tests to a "
             "folder of your own suites, or `none`."
         )
-    definitions += [{**suite, **origin} for suite in info.suites(config_dir)]
+    definitions += [{**suite, **origin} for suite in suites(info, config_dir)]
     return definitions
 
 
@@ -1610,18 +1625,69 @@ def template_environment(env: Environment, tdef: dict) -> Environment:
     if not directory:
         return env
     search = [*tdef.get(STACK_DIRS, []), str(directory)]
-    loader = ChoiceLoader([FileSystemLoader(search), env.loader])
     if tdef.get(SANDBOXED):
         # A fetched stack's templates are someone else's code.
-        return SandboxedEnvironment(
-            loader=loader,
-            extensions=["jinja2.ext.do"],
-            undefined=StrictUndefined,
-            trim_blocks=True,
-            lstrip_blocks=False,
-            keep_trailing_newline=True,
+        return sandboxed_environment(search, env.loader)
+    return env.overlay(
+        loader=ChoiceLoader([FileSystemLoader(search), env.loader])
+    )
+
+
+_PROJECT = "@project/"
+
+
+class _StackLoader(BaseLoader):
+    """What a fetched stack's templates may load.
+
+    Its own files, the capability's, stencil's bundled templates, and the
+    project's ``qed-*`` hooks by name. Not the rest of ``templates_dir``: a
+    project may put its whole repository on that path, and an ``include`` would
+    copy any file there into a bundle that is then uploaded. A project hook may
+    include what it likes.
+    """
+
+    def __init__(self, search: list[str], project: BaseLoader):
+        self.own = ChoiceLoader(
+            [FileSystemLoader(search), FileSystemLoader(SCRIPT_DIR / "templates")]
         )
-    return env.overlay(loader=loader)
+        self.project = project
+        self.hooks: set[str] = set()
+
+    def get_source(self, environment, template):
+        if template.startswith(_PROJECT):
+            found = self.project.get_source(
+                environment, template.removeprefix(_PROJECT)
+            )
+            self.hooks.add(template)
+            return found
+        try:
+            return self.own.get_source(environment, template)
+        except TemplateNotFound:
+            if not template.startswith("qed-") or "/" in template:
+                raise
+        found = self.project.get_source(environment, template)
+        self.hooks.add(template)
+        return found
+
+
+class _StackEnvironment(ImmutableSandboxedEnvironment):
+    def join_path(self, template: str, parent: str) -> str:
+        if parent in self.loader.hooks:
+            return _PROJECT + template.removeprefix(_PROJECT)
+        if template.startswith(_PROJECT):
+            raise TemplateNotFound(template)
+        return template
+
+
+def sandboxed_environment(search: list[str], project: BaseLoader) -> Environment:
+    return _StackEnvironment(
+        loader=_StackLoader(search, project),
+        extensions=["jinja2.ext.do"],
+        undefined=StrictUndefined,
+        trim_blocks=True,
+        lstrip_blocks=False,
+        keep_trailing_newline=True,
+    )
 
 
 def brand_problem(package: dict, config: dict, config_dir: Path | None) -> str | None:
@@ -3956,6 +4022,8 @@ def render_templates(
         try:
             template = template_environment(env, tdef).get_template(template_name)
             render_ctx = {**context, **tdef.get("vars", {})}
+            if tdef.get(SANDBOXED):
+                render_ctx = copy.deepcopy(render_ctx)
             if tdef.get("compose_up"):
                 render_ctx["compose_up"] = tdef["compose_up"]
             content = template.render(**render_ctx)

@@ -16,16 +16,17 @@ def stack_info(stack: stacks.Stack, package: dict, config_dir: Path | None) -> d
     overrides = package.get("stack_settings") or {}
     if not isinstance(overrides, dict):
         raise ValueError("stack_settings must be a mapping")
-    unknown = sorted(str(k) for k in set(overrides) - set(stack.settings))
+    unknown = sorted(str(k) for k in set(overrides) - set(stack.settings) - {"port"})
     if unknown:
         raise ValueError(
             f"stack_settings sets {', '.join(unknown)}, which the {stack.name} "
             f"stack does not declare"
         )
     settings = {**stack.settings, **overrides}
-    port = settings.get("port", stack.port)
+    port = overrides.get("port", stack.port)
     if not isinstance(port, int):
         raise ValueError("stack_settings.port must be a number")
+    settings["port"] = port
     info = {
         "name": stack.name,
         "settings": settings,
@@ -81,42 +82,53 @@ class QedInfo:
         self.id = block.get("id") or grading.get("id") or package_id
         self.tests = block.get("tests", "default")
         self.source = block.get("source") or "this package's settings in the config file"
-        self._imports = context.get("sql_imports") or []
-        self._root = package_root
+        if self.tests == "default" and self.engine != "shell":
+            raise ValueError(
+                f"qed: the default suites are shell scripts. With the {self.engine} "
+                "grader set qed.tests to a folder of your suites, or `none`."
+            )
+        root = package_root if package_root is not None else Path(".")
+        # Fixed here: templates, a fetched stack's included, choose only the index.
+        self._dumps = tuple(
+            root / str(imp["file"]) for imp in context.get("sql_imports") or []
+        )
 
     def sql(self, index: int) -> str:
-        imp = self._imports[index]
-        path = Path(imp["file"])
-        if self._root is not None:
-            path = self._root / path
+        path = self._dumps[index]
         if not path.is_file():
             raise ValueError(f"qed: database dump {path} does not exist")
         return path.read_text()
 
-    def suites(self, config_dir: Path | None) -> list[dict]:
-        """One test script per part: defaults, the instructor's files, or none."""
-        if self.tests == "none":
-            return []
-        if self.tests == "default":
-            return [
-                {
-                    "src": "qed-suite.sh.j2",
-                    "dest": f"qed/tests/P{n}.sh",
-                    "vars": {"number": n, "part": part},
-                }
-                for n, part in enumerate(self.parts, 1)
-            ]
-        folder = (Path(config_dir or ".") / str(self.tests)).resolve()
-        found = []
-        for n in range(1, len(self.parts) + 1):
-            matches = sorted(folder.glob(f"P{n}.*"))
-            if len(matches) != 1 or matches[0].is_symlink():
-                raise ValueError(f"qed.tests: {folder} needs exactly one P{n}.* file")
-            found.append(
-                {
-                    "src": "qed-suite-copy.j2",
-                    "dest": f"qed/tests/{matches[0].name}",
-                    "vars": {"suite": matches[0].read_text()},
-                }
+
+def suites(info: QedInfo, config_dir: Path | None) -> list[dict]:
+    """One test script per part: defaults, the instructor's files, or none."""
+    if info.tests == "none":
+        return []
+    if info.tests == "default":
+        return [
+            {
+                "src": "qed-suite.sh.j2",
+                "dest": f"qed/tests/P{n}.sh",
+                "vars": {"number": n, "part": part},
+            }
+            for n, part in enumerate(info.parts, 1)
+        ]
+    folder = (Path(config_dir or ".") / str(info.tests)).resolve()
+    found = []
+    for n in range(1, len(info.parts) + 1):
+        matches = sorted(folder.glob(f"P{n}.*"))
+        if len(matches) != 1 or matches[0].is_symlink():
+            raise ValueError(f"qed.tests: {folder} needs exactly one P{n}.* file")
+        suffix = ".spec.ts" if info.engine == "playwright" else ".sh"
+        if not matches[0].name.endswith(suffix):
+            raise ValueError(
+                f"qed.tests: {matches[0].name} is not a {info.engine} suite ({suffix})"
             )
-        return found
+        found.append(
+            {
+                "src": "qed-suite-copy.j2",
+                "dest": f"qed/tests/{matches[0].name}",
+                "vars": {"suite": matches[0].read_text()},
+            }
+        )
+    return found

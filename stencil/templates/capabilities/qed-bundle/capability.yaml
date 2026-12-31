@@ -12,7 +12,7 @@
 # qed-grader-instructions.txt.j2, qed-readme-suites.md.j2, qed-seed.sql.j2.
 id: qed-bundle
 activates: qed
-when: "qed"
+when: "qed and stack"
 templates:
   - src: qed-compose.yml.j2
     dest: qed/compose.yml

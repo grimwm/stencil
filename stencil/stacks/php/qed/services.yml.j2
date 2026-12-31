@@ -4,9 +4,11 @@
       dockerfile: web.Dockerfile
     volumes:
       - qed:submission/htdocs:/var/www/html
+{% if has_mysql %}
     depends_on:
       mysql:
         condition: service_healthy
+{% endif %}
     healthcheck:
       test: ["CMD", "php-fpm-healthcheck"]
       interval: 5s

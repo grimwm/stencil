@@ -52,7 +52,14 @@ def fetch(url: str) -> str:
 
 
 @pytest.mark.parametrize("name", sorted(SUBMISSIONS))
-def test_stack_builds_serves_and_lints(tmp_path, name):
+def test_stack_builds_serves_and_lints(tmp_path, monkeypatch, name):
+    # The php stack's Dockerfiles use short image names. Docker reads those as
+    # docker.io; podman without a terminal needs to be told to.
+    registries = tmp_path / "registries.conf"
+    registries.write_text(
+        'unqualified-search-registries = ["docker.io"]\nshort-name-mode = "permissive"\n'
+    )
+    monkeypatch.setenv("CONTAINERS_REGISTRIES_CONF", str(registries))
     compose = pipeline.compose_command()
     if compose is None:
         pytest.skip("no compose implementation")

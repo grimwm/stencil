@@ -167,7 +167,11 @@ def fetch(url: str, ref: str) -> tuple[Path, str]:
                     raise
     if not _SHA.fullmatch(ref):
         refs[ref] = commit
-        refs_file.write_text(json.dumps(refs, indent=2, sort_keys=True) + "\n")
+        with tempfile.NamedTemporaryFile(
+            "w", dir=repo_cache, delete=False
+        ) as handle:
+            handle.write(json.dumps(refs, indent=2, sort_keys=True) + "\n")
+        os.replace(handle.name, refs_file)
     return target, commit
 
 
@@ -238,6 +242,15 @@ def _manifest(directory: Path, source: str) -> dict:
                 and isinstance(entry.get("dest"), str)
             ):
                 raise StackError(f"{path}: every {key} entry needs a src and a dest")
+    if "base_url" in qed and not isinstance(qed["base_url"], str):
+        raise StackError(f"{path}: qed.base_url is text")
+    remove = data.get("remove")
+    if remove is not None and not (
+        isinstance(remove, list) and all(isinstance(n, str) for n in remove)
+    ):
+        raise StackError(f"{path}: remove is a list of dest paths")
+    if not isinstance(data.get("settings") or {}, dict):
+        raise StackError(f"{path}: settings is a mapping")
     lint = data.get("lint")
     if lint is not None and not (
         isinstance(lint, list)
