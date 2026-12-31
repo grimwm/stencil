@@ -1199,7 +1199,7 @@ async function takeHiddenText(page) {
         (beside) =>
           beside !== null &&
           beside.tagName === "STYLE" &&
-          beside.textContent.startsWith(`.${el.className}{`)
+          beside.textContent.trimStart().startsWith(`.${el.className}{`)
       );
       return (
         ruled &&

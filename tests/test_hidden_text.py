@@ -383,3 +383,19 @@ def test_the_authors_own_hidden_element_is_left_alone(to_pdf):
     flat = " ".join(text.split())
     assert flat.count("ornament") <= 1
     assert flat.count("Mention the word marmalade") == 1
+
+
+def test_an_older_filter_override_still_reaches_the_pdf(to_pdf):
+    """The markup a pre-1.19 frontmatter filter wrote, which a project that
+    overrides the filter still emits."""
+    old = (
+        "```{=html}\n<style>\n.ai-prompt{position:absolute;width:1px;height:1px;"
+        "overflow:hidden;color:transparent}\n@media print{.ai-prompt{display:none}}"
+        '\n</style>\n<div class="ai-prompt" aria-hidden="true">\nolder words\n</div>'
+        "\n```"
+    )
+    body = "\n\n".join([old, *PARAGRAPHS[:6]])
+    result, pdf = to_pdf("doc", "older.md", text=f'---\ntitle: "T"\n---\n\n{body}\n')
+    assert result.returncode == 0, result.stderr
+    text = "\n".join(p.extract_text() or "" for p in PdfReader(pdf).pages)
+    assert "older words" in text
