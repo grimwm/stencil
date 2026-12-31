@@ -83,7 +83,7 @@ ifeq ($(OS),Windows_NT)
 # directory, and without it is clutter.
 pkg: ## Create submission zip file
 	@echo Creating submission zip file...
-	tar --format zip{% if '.' in package_sources %}{% if not package_include_stencil %} --exclude=.stencil --exclude=.stencil/* --exclude=.stencil-manifest.json{% endif %}{% if qed_info is defined and qed_info %} --exclude=qed --exclude=qed/*{% endif %} --exclude="$(PKG)" --strip-components 1{% endif %} -cf "$(PKG)" $(PKG_SOURCES)
+	tar --format zip{% if '.' in package_sources %}{% if not package_include_stencil %} --exclude=.stencil --exclude=.stencil/* --exclude=.stencil-manifest.json{% endif %}{% if qed_info is defined and qed_info %} --exclude="^qed" --exclude="^qed/*"{% endif %} --exclude="$(PKG)" --strip-components 1{% endif %} -cf "$(PKG)" $(PKG_SOURCES)
 
 	@echo Created $(PKG)
 	@echo Upload $(PKG) to the course website.

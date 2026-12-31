@@ -17,7 +17,7 @@ def _reads_as_text(word: str) -> bool:
     """Whether YAML reads ``word``, written bare, as that same string."""
     try:
         return yaml.safe_load(word) == word
-    except yaml.YAMLError:
+    except (yaml.YAMLError, ValueError):
         return False
 
 
@@ -137,7 +137,10 @@ def suites(info: QedInfo, config_dir: Path | None) -> list[dict]:
             }
             for n, part in enumerate(info.parts, 1)
         ]
-    folder = (Path(config_dir or ".") / str(info.tests)).resolve()
+    root = Path(config_dir or ".").resolve()
+    folder = (root / str(info.tests)).resolve()
+    if not folder.is_relative_to(root):
+        raise ValueError("qed.tests must be a folder inside the config folder")
     found = []
     for n in range(1, len(info.parts) + 1):
         matches = sorted(folder.glob(f"P{n}.*"))

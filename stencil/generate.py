@@ -1243,18 +1243,6 @@ def apply_capabilities(
             )
             continue
         context[cap.activates] = package[cap.activates]
-    for cap in loaded:
-        if not cap.activates or not when_matches(cap.when, context):
-            continue
-        block = context.get(cap.activates)
-        if isinstance(block, dict):
-            problems.extend(check_fields(cap, block))
-    if problems:
-        raise ValueError("\n".join(problems))
-
-    for key, value in render_context(context, loaded).items():
-        context.setdefault(key, value)
-
     stack = None
     if package is not None and package.get("stack") is not None:
         if "stack" in derived_keys or "stack" in context:
@@ -1282,6 +1270,18 @@ def apply_capabilities(
     # A package without a stack keeps whatever its template_env called these.
     for name in ("stack", "stack_info", "qed_info"):
         context.setdefault(name, None)
+    for cap in loaded:
+        if not cap.activates or not when_matches(cap.when, context):
+            continue
+        block = context.get(cap.activates)
+        if isinstance(block, dict):
+            problems.extend(check_fields(cap, block))
+    if problems:
+        raise ValueError("\n".join(problems))
+
+    for key, value in render_context(context, loaded).items():
+        context.setdefault(key, value)
+
     if (
         package is not None
         and package.get("qed") is not None

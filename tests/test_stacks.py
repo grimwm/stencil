@@ -306,7 +306,7 @@ def test_a_child_of_custom_can_change_the_port(tmp_path):
 def test_zipping_the_whole_folder_leaves_the_bundle_out(tmp_path):
     root = gen(tmp_path / "p", {"hw": package("static", package_sources=["."])})
     recipe = (root / "hw/Makefile").read_text()
-    assert "-x 'qed/*'" in recipe and "--exclude=qed/*" in recipe
+    assert "-x 'qed/*'" in recipe and '--exclude="^qed/*"' in recipe
 
 
 def evil_stack(repo, manifest, files=None, tag="v9.0"):
@@ -420,3 +420,30 @@ def test_your_own_stack_folder_may_name_the_dockerfile(tmp_path, repo):
 def test_a_part_name_yaml_would_misread_is_refused(tmp_path, part):
     with pytest.raises(ValueError, match="part name"):
         gen(tmp_path / "p", {"hw": package("static", qed={"parts": [part]})})
+
+
+def test_a_projects_capability_may_be_chosen_by_stack(tmp_path):
+    cap = tmp_path / "p/caps/extra"
+    cap.mkdir(parents=True)
+    (cap / "capability.yaml").write_text(
+        "id: extra\nwhen: \"stack == 'static'\"\noptional: [nickname]\n"
+        "templates:\n  - src: extra.j2\n    dest: extra.txt\n"
+    )
+    (cap / "extra.j2").write_text("[{{ nickname }}]\n")
+    root = tmp_path / "p"
+    write_project(root, {"hw": package("static")})
+    config = generate.load_config(root / ".config.yaml")
+    config["capabilities_dir"] = "caps"
+    env = generate.build_environment(config, root)
+    generate.generate_package(env, config, root, "hw", config_dir=root)
+    assert (root / "hw/extra.txt").read_text() == "[None]\n"
+
+
+def test_suites_outside_the_config_folder_are_refused(tmp_path):
+    (tmp_path / "private").mkdir()
+    (tmp_path / "private/P1.sh").write_text("exit 0\n")
+    with pytest.raises(ValueError, match="inside the config folder"):
+        gen(
+            tmp_path / "p",
+            {"hw": package("static", qed={"parts": ["p1"], "tests": "../private"})},
+        )

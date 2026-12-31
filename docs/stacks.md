@@ -188,6 +188,7 @@ The Dockerfile's text is copied into the package and the QED bundle, so it must 
 files: the only build context is the generated folder. Your code arrives in `htdocs/`,
 mounted at `app_dir` when the container runs.
 
-If the stack you name is fetched from git (even one that extends `custom`), set
-`stack_settings.dockerfile` yourself: a fetched stack does not choose which of your files
-goes into the bundle.
+If the stack you name is fetched from git and takes a Dockerfile from you (it extends
+`custom`), set `stack_settings.dockerfile` yourself: a fetched stack does not choose which of
+your files goes into the bundle. A stack with its own image has no such setting and refuses
+the key.
